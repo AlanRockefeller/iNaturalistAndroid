@@ -1634,7 +1634,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         if (mMap == null) return;
         if (mObservation == null) return;
 
-        mMap.setMyLocationEnabled(false);
         mMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
         mMap.getUiSettings().setAllGesturesEnabled(false);
         mMap.getUiSettings().setZoomControlsEnabled(false);
@@ -2449,7 +2448,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             }
 
             SimpleDateFormat dateFormat = new SimpleDateFormat(dateFormatString);
-            format.append(dateFormat.format(date));
+            if (time != null && parsedTime == null) dateFormat.setTimeZone(mObservation.captureClock());
+            format.append(dateFormat.format(parsedTime != null ? parsedTime : date));
         }
 
         if (time != null) {
@@ -2469,6 +2469,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             if (parsedTime != null) {
                 format.append(timeFormat.format(parsedTime));
             } else {
+                timeFormat.setTimeZone(mObservation.captureClock());
                 format.append(timeFormat.format(time));
             }
         }

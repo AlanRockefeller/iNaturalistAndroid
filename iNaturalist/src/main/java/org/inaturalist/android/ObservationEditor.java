@@ -74,14 +74,13 @@ import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.location.Address;
 
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.MediaPlayer;
-import android.net.ConnectivityManager;
-import android.net.NetworkInfo;
+
+
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -257,6 +256,10 @@ public class ObservationEditor extends Fragment {
     @State public boolean mFromSuggestion = false;
     @State public String mObsJson;
     @State public boolean mSharedAudio;
+    @State public boolean captureEdited;
+    @State public boolean automaticInstant;
+    @State public boolean selectedCoordinates;
+    @State public boolean inferredClock;
     @State public boolean mPhotoImported = false;
 
     private BottomSheetDialog mBottomSheetDialog;
@@ -1134,6 +1137,7 @@ public class ObservationEditor extends Fragment {
 
                 Bundle args = new Bundle();
                 args.putSerializable("date", mObservation.observed_on != null ? mObservation.observed_on : new Timestamp(Long.valueOf(System.currentTimeMillis())));
+                if (mTimeSetByUser != null) args.putString("zone", clock().getID());
                 newFragment.setArguments(args);
                 newFragment.setOnDateSetListener(mDateSetListener);
                 newFragment.show(getActivity().getSupportFragmentManager(), "datePicker");
@@ -1147,6 +1151,7 @@ public class ObservationEditor extends Fragment {
 
                 Bundle args = new Bundle();
                 args.putSerializable("time", mObservation.time_observed_at != null ? mObservation.time_observed_at : new Timestamp(Long.valueOf(System.currentTimeMillis())));
+                if (mTimeSetByUser != null) args.putString("zone", clock().getID());
                 newFragment.setArguments(args);
                 newFragment.setOnTimeSetListener(mTimeSetListener);
                 newFragment.show(getActivity().getSupportFragmentManager(), "timePicker");
@@ -1698,6 +1703,7 @@ public class ObservationEditor extends Fragment {
             case R.id.remove_location:
                 mHelper.confirm(getString(R.string.remove_location), getString(R.string.are_you_sure_you_want_to_remove_location),
                         (DialogInterface.OnClickListener) (dialogInterface, i) -> {
+                            selectedCoordinates = true;
                             mLatitudeView.setText("");
                             mLongitudeView.setText("");
                             mAccuracyView.setText("");
@@ -1708,6 +1714,7 @@ public class ObservationEditor extends Fragment {
                             mObservation.private_longitude = null;
                             mObservation.positional_accuracy = null;
                             mObservation.private_positional_accuracy = null;
+                            updateCaptureZone();
                             setPlaceGuess(null);
                             refreshMenuItems();
                         },
@@ -1723,6 +1730,7 @@ public class ObservationEditor extends Fragment {
                 mHelper.confirm(getString(R.string.remove_date_observed), getString(R.string.are_you_sure_you_want_to_remove_date),
                         (DialogInterface.OnClickListener) (dialogInterface, i) -> {
                             mDateSetByUser = null;
+                            captureEdited = true;
                             mTimeSetByUser = null;
                             mObservation.observed_on = null;
                             mObservation.time_observed_at = null;
@@ -1745,6 +1753,7 @@ public class ObservationEditor extends Fragment {
             case R.id.remove_time:
                 mHelper.confirm(getString(R.string.remove_time_observed), getString(R.string.are_you_sure_you_want_to_remove_time),
                         (DialogInterface.OnClickListener) (dialogInterface, i) -> {
+                            captureEdited = true;
                             mTimeSetByUser = null;
                             mObservation.time_observed_at = null;
                             mTimeObservedAtButton.setText(R.string.set_time);
@@ -1753,8 +1762,9 @@ public class ObservationEditor extends Fragment {
                             if (mDateSetByUser != null) {
                                 // Just date set now
                                 Timestamp refDate = mDateSetByUser;
-                                Timestamp datetime = new Timestamp(refDate.getYear(), refDate.getMonth(), refDate.getDate(), 0, 0, 0, 0);
-                                mObservedOnStringTextView.setText(mApp.formatDate(datetime));
+                                SimpleDateFormat day = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                                day.setTimeZone(clock());
+                                changeClock(day.format(refDate), null);
                             } else {
                                 // No time nor date
                                 mObservedOnStringTextView.setText("");
@@ -1929,13 +1939,16 @@ public class ObservationEditor extends Fragment {
                 getLocation();
             }
 
-            if (Intent.ACTION_INSERT.equals(getActivity().getIntent().getAction()) && !mPhotoImported) {
+            if (Intent.ACTION_INSERT.equals(getActivity().getIntent().getAction()) && !mPhotoImported && !captureEdited) {
                 if (mObservation.observed_on == null) {
                     if (mSharePhotos == null) {
                         mObservation.observed_on = mObservation.observed_on_was = mObservation.created_at;
                         mObservation.time_observed_at = mObservation.time_observed_at_was = mObservation.observed_on;
-                        mObservation.observed_on_string = mObservation.observed_on_string_was = mApp.formatDatetimeISONoTimezone(mObservation.time_observed_at);
-                        mObservation.time_zone = mObservation.time_zone_was = mApp.getCurrentTimeZoneName();
+                        automaticInstant = true;
+                        mObservation.observed_on_string = mObservation.observed_on_string_was =
+                                mApp.formatDatetimeISONoTimezone(mObservation.time_observed_at);
+                        mObservation.time_zone = mObservation.time_zone_was = "Etc/UTC";
+                        updateCaptureZone();
                     }
 
                 }
@@ -2113,7 +2126,7 @@ public class ObservationEditor extends Fragment {
             mObservedOnButton.setText(getString(R.string.set_date));
             mObservedOnButton.setTextColor(Color.parseColor("#757575"));
         } else {
-            mObservedOnButton.setText(mApp.shortFormatDate(mObservation.observed_on));
+            mObservedOnButton.setText(displayDate(mObservation.observed_on));
             mObservedOnButton.setTextColor(Color.parseColor("#000000"));
         }
         if (mObservation.observed_on_string != null) {
@@ -2125,7 +2138,7 @@ public class ObservationEditor extends Fragment {
             mTimeObservedAtButton.setText(getString(R.string.set_time));
             mTimeObservedAtButton.setTextColor(Color.parseColor("#757575"));
         } else {
-            mTimeObservedAtButton.setText(mApp.shortFormatTime(mObservation.time_observed_at));
+            mTimeObservedAtButton.setText(displayTime(mObservation.time_observed_at));
             mTimeSetByUser = mObservation.time_observed_at;
             mTimeObservedAtButton.setTextColor(Color.parseColor("#000000"));
         }
@@ -2281,79 +2294,109 @@ public class ObservationEditor extends Fragment {
     /**
      * Date/Time Pickers
      */
-    private DatePickerDialog.OnDateSetListener mDateSetListener = new DatePickerDialog.OnDateSetListener() {
-        public void onDateSet(DatePicker view, int year, int month, int day) {
-            Timestamp refDate;
-            Timestamp date;
-            try {
-                refDate = new Timestamp(INaturalistApp.DATETIME_FORMAT.parse(mObservedOnStringTextView.getText().toString()).getTime());
-                date = new Timestamp(year - 1900, month, day, refDate.getHours(), refDate.getMinutes(), refDate.getSeconds(), refDate.getNanos());
-                if (date.getTime() > System.currentTimeMillis()) {
-                    date = new Timestamp(System.currentTimeMillis());
-                }
-                mObservedOnStringTextView.setText(mApp.formatDatetimeISONoTimezone(date));
-                mObservedOnStringTextView.setTextColor(Color.parseColor("#000000"));
-                mObservedOnButton.setText(mApp.shortFormatDate(date));
-            } catch (ParseException dateTimeException) {
-                date = new Timestamp(year - 1900, month, day, 0, 0, 0, 0);
-                if (date.getTime() > System.currentTimeMillis()) {
-                    date = new Timestamp(System.currentTimeMillis());
-                }
-                mObservedOnStringTextView.setText(mApp.formatDate(date));
-                mObservedOnStringTextView.setTextColor(Color.parseColor("#000000"));
-                mObservedOnButton.setText(mApp.shortFormatDate(date));
-            }
-
-            mDateSetByUser = date;
-            mObservedOnButton.setTextColor(Color.parseColor("#000000"));
-
-            refreshMenuItems();
-            AnalyticsClient.getInstance().logEvent(AnalyticsClient.EVENT_NAME_OBS_DATE_CHANGED);
-        }
-    };
-
     private Timestamp mDateSetByUser;
     private Timestamp mTimeSetByUser;
 
-    private TimePickerDialog.OnTimeSetListener mTimeSetListener = new TimePickerDialog.OnTimeSetListener() {
-        public void onTimeSet(TimePicker view, int hour, int minute) {
-            Timestamp refDate;
-            Date date;
-            try {
-                date = INaturalistApp.DATETIME_FORMAT.parse(mObservedOnStringTextView.getText().toString());
-                refDate = new Timestamp(date.getTime());
-            } catch (ParseException dateTimeException) {
-                try {
-                    date = INaturalistApp.DATE_FORMAT.parse(mObservedOnStringTextView.getText().toString());
-                    refDate = new Timestamp(date.getTime());
-                } catch (ParseException dateException) {
-                    if (mObservation.time_observed_at != null) {
-                        refDate = mObservation.time_observed_at; 
-                    } else if (mObservation.observed_on != null) { 
-                        refDate = mObservation.observed_on;
-                    } else {
-                        refDate = new Timestamp(System.currentTimeMillis());
-                    }
-                }
-            }
-            Timestamp datetime = new Timestamp(refDate.getYear(), refDate.getMonth(), refDate.getDate(), hour, minute, 0, 0);
-            if (datetime.getTime() > System.currentTimeMillis()) {
-                datetime = new Timestamp(System.currentTimeMillis());
-            }
-            mObservedOnStringTextView.setText(mApp.formatDatetimeISONoTimezone(datetime));
-            mObservedOnStringTextView.setTextColor(Color.parseColor("#000000"));
-            mTimeObservedAtButton.setText(mApp.shortFormatTime(datetime));
-            mTimeObservedAtButton.setTextColor(Color.parseColor("#000000"));
-            mTimeSetByUser = datetime;
+    private String locationZone() {
+        return OfflineZones.lookup(getActivity(), mObservation.latitude, mObservation.longitude);
+    }
 
+    private String region() {
+        return CaptureTime.iana(mObservation.time_zone, INaturalistService.TIMEZONE_ID_TO_INAT_TIMEZONE);
+    }
+
+    private TimeZone clock() {
+        return CaptureTime.clock(mObservation.observed_on_string, region());
+    }
+
+    private String displayDate(Timestamp stamp) {
+        SimpleDateFormat date = new SimpleDateFormat(getString(R.string.date_long), Locale.getDefault());
+        if (mObservation.time_observed_at != null) date.setTimeZone(clock());
+        return date.format(stamp);
+    }
+
+    private String displayTime(Timestamp stamp) {
+        SimpleDateFormat time = (SimpleDateFormat) INaturalistApp.SHORT_TIME_FORMAT.clone();
+        time.setTimeZone(clock());
+        if (mObservation.time_zone == null && CaptureTime.offset(mObservation.observed_on_string) == null)
+            time.applyPattern(time.toPattern().replace(" z", ""));
+        return time.format(stamp);
+    }
+
+    private void applyCapture(CaptureTime capture) {
+        mObservation.time_zone = capture.zone;
+        mObservation.observed_on_string = capture.text;
+        mObservation.time_observed_at = mTimeSetByUser = capture.stamp;
+        mObservation.observed_on = mDateSetByUser = capture.stamp;
+        mObservedOnStringTextView.setText(capture.text);
+        mObservedOnButton.setText(displayDate(capture.stamp));
+        mTimeObservedAtButton.setText(displayTime(capture.stamp));
+        mObservedOnButton.setTextColor(Color.BLACK);
+        mTimeObservedAtButton.setTextColor(Color.BLACK);
+    }
+
+    private void updateCaptureZone() {
+        // Only re-evaluate clocks we own in this draft. Existing records keep their zone.
+        if (mObservation.time_observed_at == null) return;
+        String id = locationZone();
+        if (automaticInstant) {
+            mObservation.time_zone = id == null ? "Etc/UTC" : id;
+            SimpleDateFormat iso = new SimpleDateFormat(CaptureTime.ISO, Locale.US);
+            iso.setTimeZone(clock());
+            mObservation.observed_on_string = iso.format(mObservation.time_observed_at);
+            mObservedOnStringTextView.setText(mObservation.observed_on_string);
+            mObservedOnButton.setText(displayDate(mObservation.observed_on));
+            mTimeObservedAtButton.setText(displayTime(mObservation.time_observed_at));
+        } else if (inferredClock && mObservation.observed_on_string != null) {
+            try {
+                applyCapture(CaptureTime.resolve(mObservation.observed_on_string, null, id));
+            } catch (ParseException ignored) { /* Keep the original reading. */ }
+        }
+    }
+
+    private void changeClock(String date, String time) {
+        boolean draft = automaticInstant || inferredClock || mObservation.time_zone == null;
+        String zone = draft ? locationZone() : region();
+        String offset = CaptureTime.offset(mObservation.observed_on_string);
+        try {
+            if (time == null) {
+                Timestamp stamp = new Timestamp(INaturalistApp.DATE_FORMAT.parse(date).getTime());
+                mObservation.observed_on = mDateSetByUser = stamp;
+                mObservation.observed_on_string = date;
+                mObservedOnStringTextView.setText(date);
+                mObservedOnButton.setText(displayDate(stamp));
+                mObservedOnButton.setTextColor(Color.BLACK);
+            } else {
+                String previousZone = mObservation.time_zone;
+                applyCapture(CaptureTime.resolve(date + "T" + time, offset, zone));
+                if (!draft && zone != null && zone.equals(mObservation.time_zone))
+                    mObservation.time_zone = previousZone;
+            }
+            automaticInstant = false;
+            captureEdited = true;
+            inferredClock = draft && offset == null;
             refreshMenuItems();
             AnalyticsClient.getInstance().logEvent(AnalyticsClient.EVENT_NAME_OBS_DATE_CHANGED);
-        }
-    };
+        } catch (ParseException ignored) { /* Leave invalid dates unchanged. */ }
+    }
+
+    private String part(String pattern, Timestamp value) {
+        SimpleDateFormat format = new SimpleDateFormat(pattern, Locale.US);
+        if (mTimeSetByUser != null) format.setTimeZone(clock());
+        return format.format(value == null ? new Date() : value);
+    }
+
+    private final DatePickerDialog.OnDateSetListener mDateSetListener = (view, year, month, day) ->
+            changeClock(String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day),
+                    mTimeSetByUser == null ? null : part("HH:mm:ss", mTimeSetByUser));
+
+    private final TimePickerDialog.OnTimeSetListener mTimeSetListener = (view, hour, minute) ->
+            changeClock(part("yyyy-MM-dd", mDateSetByUser),
+                    String.format(Locale.US, "%02d:%02d:00", hour, minute));
+
     @State public ArrayList<Integer> mProjectIds;
     private ArrayList<ProjectField> mProjectFields;
     @State public HashMap<Integer, ProjectFieldValue> mProjectFieldValues = null;
-
 
     public static class DatePickerFragment extends DialogFragment implements DatePickerDialog.OnDateSetListener {
         private DatePickerDialog.OnDateSetListener mOnDateSetListener = null;
@@ -2372,11 +2415,14 @@ public class ObservationEditor extends Fragment {
             } else {
                 refDate = new Timestamp(Long.valueOf(System.currentTimeMillis()));
             }
+            java.util.Calendar local = java.util.Calendar.getInstance();
+            if (args != null && args.containsKey("zone")) local.setTimeZone(TimeZone.getTimeZone(args.getString("zone")));
+            local.setTime(refDate);
             try {
                 return new DatePickerDialog(getActivity(), mOnDateSetListener,
-                        refDate.getYear() + 1900,
-                        refDate.getMonth(),
-                        refDate.getDate());
+                        local.get(java.util.Calendar.YEAR),
+                        local.get(java.util.Calendar.MONTH),
+                        local.get(java.util.Calendar.DAY_OF_MONTH));
             } catch (IllegalArgumentException e) {
                 refDate = new Timestamp(Long.valueOf(System.currentTimeMillis()));
                 return new DatePickerDialog(getActivity(), mOnDateSetListener,
@@ -2420,9 +2466,12 @@ public class ObservationEditor extends Fragment {
                 refDate = new Timestamp(Long.valueOf(System.currentTimeMillis()));
             }
 
+            java.util.Calendar local = java.util.Calendar.getInstance();
+            if (args != null && args.containsKey("zone")) local.setTimeZone(TimeZone.getTimeZone(args.getString("zone")));
+            local.setTime(refDate);
             return new TimePickerDialog(getActivity(), mOnTimeSetListener,
-                    refDate.getHours(),
-                    refDate.getMinutes(),
+                    local.get(java.util.Calendar.HOUR_OF_DAY),
+                    local.get(java.util.Calendar.MINUTE),
                     false);
         }
 
@@ -2571,6 +2620,7 @@ public class ObservationEditor extends Fragment {
         if (getActivity() == null) return;
         Observation target = mObservation;
         Double lat = target.latitude, lon = target.longitude;
+        if (target.place_guess != null || target.private_place_guess != null) return;
         String original = mLocationGuess.getText().toString();
         reverse.reverse(getActivity().getApplicationContext(), lat, lon, (places, done) -> {
             if (places.isEmpty() || getActivity() == null || target != mObservation
@@ -2634,6 +2684,7 @@ public class ObservationEditor extends Fragment {
 
         mObservation.latitude = location.getLatitude();
         mObservation.longitude = location.getLongitude();
+        updateCaptureZone();
 
         if ((mObservation.geoprivacy != null) && ((mObservation.geoprivacy.equals("private") || mObservation.geoprivacy.equals("obscured")))) {
             mObservation.private_longitude = mObservation.longitude;
@@ -2664,11 +2715,7 @@ public class ObservationEditor extends Fragment {
             mObservation.positional_accuracy_was = mObservation.positional_accuracy;
         }
 
-        if (isNetworkAvailable()) {
-            guessLocation(false);
-        } else {
-            setPlaceGuess(null);
-        }
+        guessLocation(false);
     }
 
     private boolean locationRequestIsOld() {
@@ -2898,6 +2945,7 @@ public class ObservationEditor extends Fragment {
             }
         } else if (requestCode == LOCATION_CHOOSER_REQUEST_CODE) {
             if (resultCode == Activity.RESULT_OK) {
+                selectedCoordinates = true;
                 mLocationManuallySet = true;
             	stopGetLocation();
 
@@ -2916,6 +2964,7 @@ public class ObservationEditor extends Fragment {
 
                 mObservation.latitude = latitude;
                 mObservation.longitude = longitude;
+                updateCaptureZone();
                 if (accuracy != -1) {
                     // Round any accuracy less than 1 (but greater than zero) to 1
                     mObservation.positional_accuracy = accuracy > 0 & accuracy < 1 ? 1 : (int) Math.floor(accuracy);
@@ -3480,7 +3529,7 @@ public class ObservationEditor extends Fragment {
                         // Import photo metadata (e.g. place) only when the place hasn't been set
                         // by the user before (whether manually or by importing previous images)
                         if ((!mLocationManuallySet && mObservation.latitude == null && mObservation.longitude == null) ||
-                                (overrideLocation && position == 1)) {
+                                (position == 1 && (overrideLocation || automaticInstant))) {
                             mLocationManuallySet = true;
                             getActivity().runOnUiThread(new Runnable() {
                                 @Override
@@ -3652,7 +3701,7 @@ public class ObservationEditor extends Fragment {
     }
 
     boolean areCoordsValid(double[] latLng) {
-        return ((latLng != null) && (latLng.length >= 2) && (!Double.isNaN(latLng[0])) && (!Double.isNaN(latLng[1])));
+        return ((latLng != null) && (latLng.length >= 2) && Math.abs(latLng[0]) <= 90 && Math.abs(latLng[1]) <= 180);
     }
 
     private void importPhotoMetadata(Uri photoUri) {
@@ -3722,8 +3771,19 @@ public class ObservationEditor extends Fragment {
                 latLng = orgExif.getLatLong();
             }
 
-            if (areCoordsValid(latLng)) {
-                Logger.tag(TAG).info("importPhotoMetadata: Got lng/lat = " + latLng[0] + "/" + latLng[1]);
+            // A phone fix from opening the editor may be thousands of miles from this photo.
+            if (!selectedCoordinates && automaticInstant) {
+                reverse.cancel();
+                mCurrentLocation = null;
+                mObservation.latitude = mObservation.longitude = null;
+                mObservation.private_latitude = mObservation.private_longitude = null;
+                mObservation.positional_accuracy = null;
+                mLatitudeView.setText("");
+                mLongitudeView.setText("");
+                mAccuracyView.setText("");
+                setPlaceGuess(null);
+            }
+            if (!selectedCoordinates && areCoordsValid(latLng)) {
                 stopGetLocation();
                 mObservation.latitude = latLng[0];
                 mObservation.longitude = latLng[1];
@@ -3736,12 +3796,8 @@ public class ObservationEditor extends Fragment {
                     mObservation.private_latitude = mObservation.latitude;
                 }
 
-                if (mObservation.latitude_changed()) {
-                    if (isNetworkAvailable()) {
-                        guessLocation(true);
-                    } else {
-                        setPlaceGuess(null);
-                    }
+                if (mObservation.latitude_changed() || mObservation.longitude_changed()) {
+                    guessLocation(true);
                 }
 
             } else {
@@ -3756,7 +3812,7 @@ public class ObservationEditor extends Fragment {
                 Metadata metadata = ImageMetadataReader.readMetadata(is);
 
                 Directory directory = metadata.getFirstDirectoryOfType(GpsDirectory.class);
-                if (directory != null) {
+                if (directory != null && !selectedCoordinates && areCoordsValid(latLng)) {
                     Rational value = directory.getRational(GpsDirectory.TAG_H_POSITIONING_ERROR);
                     if (value != null) {
                         // Round any accuracy less than 1 (but greater than zero) to 1
@@ -3770,60 +3826,26 @@ public class ObservationEditor extends Fragment {
             }
 
 
-            String datetime = null;
-            boolean useLocalTimezone = false;
-
-            SimpleDateFormat exifDateFormat = new SimpleDateFormat("yyyy:MM:dd HH:mm:ss");
-
-            if (exif != null) {
-                // No timezone defined - assume user's local timezone
-                useLocalTimezone = true;
-                String dateTimeValue = exif.getTagStringValue(it.sephiroth.android.library.exif2.ExifInterface.TAG_DATE_TIME_ORIGINAL);
-                datetime = dateTimeValue != null ? dateTimeValue.trim() : null;
-
-                if (datetime == null) {
-                    datetime = exif.getTagStringValue(it.sephiroth.android.library.exif2.ExifInterface.TAG_DATE_TIME);
-                }
+            String datetime = orgExif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
+            if (datetime == null && exif != null) {
+                datetime = exif.getTagStringValue(it.sephiroth.android.library.exif2.ExifInterface.TAG_DATE_TIME_ORIGINAL);
             }
-
-            if ((exif == null) || (datetime == null)) {
-                // Try using built-in EXIF library instead
-                useLocalTimezone = true;
-                datetime = orgExif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
-
-                if (datetime == null) {
-                    datetime = orgExif.getAttribute(ExifInterface.TAG_DATETIME);
-                }
+            String offset = orgExif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL);
+            if (datetime == null) {
+                datetime = orgExif.getAttribute(ExifInterface.TAG_DATETIME);
+                offset = orgExif.getAttribute(ExifInterface.TAG_OFFSET_TIME);
             }
-
-            if (datetime != null) {
-                if (!useLocalTimezone) exifDateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
-
+            if (datetime != null && !captureEdited && (automaticInstant || mObservation.observed_on == null)
+                    && mObservation.id == null) {
+                String wall = datetime.trim().replaceFirst("^(....):(..):(..) ", "$1-$2-$3T");
                 try {
-                    Date date = exifDateFormat.parse(datetime);
-                    Logger.tag(TAG).info(String.format("importPhotoMetadata: %s - %s", datetime, date));
-                    Timestamp timestamp = new Timestamp(date.getTime());
-                    mObservation.observed_on = timestamp;
-                    mObservation.time_observed_at = timestamp;
-                    mObservation.observed_on_string = mApp.formatDatetimeISONoTimezone(timestamp);
-                    mObservation.time_zone = mApp.getCurrentTimeZoneName();
-
-                    mObservedOnStringTextView.setText(mApp.formatDatetimeISONoTimezone(timestamp));
-                    mObservedOnStringTextView.setTextColor(Color.parseColor("#000000"));
-                    mTimeObservedAtButton.setText(mApp.shortFormatTime(timestamp));
-                    mTimeObservedAtButton.setTextColor(Color.parseColor("#000000"));
-                    mDateSetByUser = timestamp;
-                    mTimeSetByUser = timestamp;
-                } catch (ParseException e) {
-                    Logger.tag(TAG).debug("Failed to parse " + datetime + ": " + e);
-                }
-            } else {
-                // No original datetime - nullify the date
-                mObservation.observed_on = null;
-                mObservation.time_observed_at = null;
-                mObservation.observed_on_string = null;
+                    applyCapture(CaptureTime.resolve(wall, offset, locationZone()));
+                    automaticInstant = false;
+                    inferredClock = CaptureTime.offset(offset) == null;
+                } catch (ParseException ignored) { /* Preserve any existing date. */ }
             }
 
+            if (automaticInstant) updateCaptureZone();
             is.close();
             observationToUi();
 
@@ -4665,13 +4687,6 @@ public class ObservationEditor extends Fragment {
             }
         });
     }
-    
-    private boolean isNetworkAvailable() {
-        ConnectivityManager connectivityManager = (ConnectivityManager) getActivity().getSystemService(Context.CONNECTIVITY_SERVICE);
-        NetworkInfo activeNetworkInfo = connectivityManager.getActiveNetworkInfo();
-        return activeNetworkInfo != null && activeNetworkInfo.isConnected();
-    }	
-
     
     private void openImageIntent(final Activity activity, boolean photoOnly, boolean soundOnly) {
         mBottomSheetDialog = new BottomSheetDialog(getActivity());

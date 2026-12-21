@@ -83,7 +83,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import io.jsonwebtoken.Jwts;
@@ -236,26 +235,8 @@ public class INaturalistServiceImplementation {
                     BetterCursor bc = new BetterCursor(c);
                     int lastId = bc.getInteger(Observation.ID);
                     mPreferences.edit().putInt("last_downloaded_id", lastId).commit();
-                } else {
-                    // No observations - probably a new user
-
-                    // Update the user's timezone (in case we registered via FB/G+)
-                    getTimezoneByCurrentLocation(new IOnTimezone() {
-                        @Override
-                        public void onTimezone(String timezoneName) {
-                            Logger.tag(TAG).debug("Detected Timezone: " + timezoneName);
-
-                            if (timezoneName != null) {
-                                try {
-                                    updateUserTimezone(timezoneName);
-                                } catch (AuthenticationException e) {
-                                    Logger.tag(TAG).error(e);
-                                }
-                            }
-                        }
-                    });
-
                 }
+                // An empty local library does not imply a new account. Keep its chosen zone.
                 c.close();
                 if (success) {
                     long lastSync = System.currentTimeMillis();
@@ -677,6 +658,7 @@ public class INaturalistServiceImplementation {
                 BetterJSONObject results = searchAutoComplete("places", query, page);
 
                 Intent reply = new Intent(SEARCH_PLACES_RESULT);
+                reply.putExtra(QUERY, query);
                 mApp.setServiceResult(SEARCH_PLACES_RESULT, results);
                 reply.putExtra(IS_SHARED_ON_APP, true);
                 LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
@@ -3312,29 +3294,6 @@ public class INaturalistServiceImplementation {
         JSONArray result = post(API_HOST + "/identifications", params);
         return result != null && result.length() > 0 && mResponseErrors == null
                 && mLastStatusCode >= 200 && mLastStatusCode < 300;
-    }
-
-    // Updates a user's inat network settings
-    private JSONObject updateUserTimezone(String timezone) throws AuthenticationException {
-        ArrayList<Pair<String, String>> params = new ArrayList<Pair<String, String>>();
-        params.add(new Pair("user[time_zone]", timezone));
-
-        try {
-            JSONObject paramsJson = new JSONObject();
-            JSONObject userJson = new JSONObject();
-            userJson.put("time_zone", timezone);
-            paramsJson.put("user", userJson);
-            JSONArray array = put(API_HOST + "/users/" + mLogin, paramsJson);
-            if ((mResponseErrors != null) || (array == null)) {
-                // Couldn't update user
-                return null;
-            } else {
-                return array.optJSONObject(0);
-            }
-        } catch (JSONException e) {
-            Logger.tag(TAG).error(e);
-            return null;
-        }
     }
 
     // Updates a user's inat network settings
@@ -6724,17 +6683,10 @@ public class INaturalistServiceImplementation {
                 obs.put("site_id", mApp.getStringResourceByName("inat_site_id_" + inatNetwork));
             }
 
-            if (obs.has("longitude") && !obs.isNull("longitude")) {
-                if (obs.getString("longitude").equals("0.0")) {
-                    // Handle edge cases where long/lat was saved as 0.0 - just don't send a location
-                    obs.remove("longitude");
-                }
-            }
-            if (obs.has("latitude") && !obs.isNull("latitude")) {
-                if (obs.getString("latitude").equals("0.0")) {
-                    // Handle edge cases where long/lat was saved as 0.0 - just don't send a location
-                    obs.remove("latitude");
-                }
+            // Zero latitude or longitude alone is valid on the equator or prime meridian.
+            if (obs.optDouble("longitude") == 0 && obs.optDouble("latitude") == 0) {
+                obs.remove("longitude");
+                obs.remove("latitude");
             }
             if (!isPOST) {
                 // It's an observation update (PUT request) - instead of null values for location/place_guess - write empty strings
