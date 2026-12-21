@@ -154,7 +154,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
         mHandler = new Handler();
 
         mAutoCompleteToken = AutocompleteSessionToken.newInstance();
-        mPlacesClient = Places.createClient(this);
+        if (Places.isInitialized()) mPlacesClient = Places.createClient(this);
 
         mApp = (INaturalistApp) getApplicationContext();
         mApp.applyLocaleSettings(getBaseContext());
@@ -420,6 +420,10 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
                 return;
             }
 
+            if (mPlacesClient == null) {
+                mLoadingSearch.setVisibility(View.GONE);
+                return;
+            }
             FindAutocompletePredictionsRequest request = FindAutocompletePredictionsRequest.builder()
                     .setSessionToken(mAutoCompleteToken)
                     .setLocationBias(bounds)

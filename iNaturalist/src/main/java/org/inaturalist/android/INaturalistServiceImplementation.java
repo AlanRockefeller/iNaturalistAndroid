@@ -3413,6 +3413,10 @@ public class INaturalistServiceImplementation {
     }
 
     private void getTimezoneByCurrentLocation(IOnTimezone cb) {
+        if ("disabled".equals(mContext.getString(R.string.gmaps2_api_key))) {
+            cb.onTimezone(null);
+            return;
+        }
         getLocation(new IOnLocation() {
             @Override
             public void onLocation(Location location) {

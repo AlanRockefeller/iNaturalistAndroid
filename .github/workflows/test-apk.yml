@@ -1,0 +1,83 @@
+name: Build iNat ID Test APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    if: github.repository == 'AlanRockefeller/iNaturalistAndroid' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Java 21 and Android SDK 36
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "build-tools;35.0.0" >/dev/null
+
+      - name: Configure PKCE with no Google credentials
+        run: python3 .github/scripts/configure-test-apk.py
+
+      - name: Compile the side-by-side app
+        run: ./gradlew --no-daemon -PusePkce :iNaturalist:assembleDebug
+
+      - name: Reject Google API keys in the compiled app
+        run: |
+          python3 - <<'PY'
+          import re
+          import zipfile
+          with zipfile.ZipFile("iNaturalist/build/outputs/apk/debug/iNaturalist-debug.apk") as apk:
+              for name in apk.namelist():
+                  data = apk.read(name).replace(bytes([0]), b"")
+                  if re.search(rb"AIza[A-Za-z0-9_-]{35}", data):
+                      raise SystemExit("Google API key detected, refusing to upload")
+          PY
+
+      - name: Sign and verify the APK
+        env:
+          APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          APK_KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$RUNNER_TEMP/ci.p12"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$APK_KEYSTORE_BASE64" | base64 --decode > "$store"
+          unset APK_KEYSTORE_BASE64
+          apk="iNat-ID-Test-${GITHUB_SHA:0:12}.apk"
+          apksigner sign --ks "$store" --ks-key-alias idtest --ks-pass env:APK_KEYSTORE_PASSWORD \
+            --out "$apk" iNaturalist/build/outputs/apk/debug/iNaturalist-debug.apk
+          unset APK_KEYSTORE_PASSWORD
+          apksigner verify --print-certs "$apk" > "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 0ab9a0bfb88fc2ac7779b009e0ba478b8a42e91a644eed95dc2ad59df174b57b' "$RUNNER_TEMP/cert.txt"
+          aapt dump badging "$apk" > "$RUNNER_TEMP/package.txt"
+          grep "^package: name='org.inaturalist.android.idtest'" "$RUNNER_TEMP/package.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/package.txt"; then exit 1; fi
+          grep -q 'USE_PKCE = true' iNaturalist/build/generated/source/buildConfig/debug/org/inaturalist/android/BuildConfig.java
+          echo "APK=$apk" >> "$GITHUB_ENV"
+          {
+            echo "Built from commit \`$GITHUB_SHA\`"
+            echo
+            echo '#### SHA-256'
+            echo '~~~'
+            sha256sum "$apk"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.APK }}
+          archive: false
+          retention-days: 30
+          if-no-files-found: error

@@ -323,7 +323,7 @@ public class INaturalistApp extends MultiDexApplication implements OnMapsSdkInit
         }
         applyLocaleSettings();
 
-        if (!Places.isInitialized()) {
+        if (!"disabled".equals(getString(R.string.gmaps2_api_key)) && !Places.isInitialized()) {
             Places.initializeWithNewPlacesApiEnabled(this, getString(R.string.gmaps2_api_key));
         }
 
