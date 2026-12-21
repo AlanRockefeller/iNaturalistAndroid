@@ -108,6 +108,12 @@
         android:layout_above="@id/skip"
         android:layout_marginBottom="20dp"
         >
+        <Button
+            android:id="@+id/login_in_browser"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/log_in"
+            android:visibility="gone" />
         <LinearLayout
             android:layout_marginTop="10dp"
             android:layout_width="fill_parent"

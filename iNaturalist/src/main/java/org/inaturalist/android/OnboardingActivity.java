@@ -177,6 +177,18 @@ public class OnboardingActivity extends AppCompatActivity implements SignInTask.
 
         mSignInTask = new SignInTask(this, this, false);
 
+        if (BuildConfig.USE_PKCE) {
+            loginWithGoogle.setVisibility(View.GONE);
+            signUpWithEmail.setVisibility(View.INVISIBLE);
+            login.setVisibility(View.GONE);
+            Button browserLogin = findViewById(R.id.login_in_browser);
+            browserLogin.setVisibility(View.VISIBLE);
+            browserLogin.setOnClickListener(v -> startActivityForResult(
+                    new Intent(this, BrowserLoginActivity.class), REQUEST_CODE_LOGIN));
+            if (shouldLogin) browserLogin.performClick();
+            return;
+        }
+
         if (shouldLogin) {
             // Show login screen
             login.performClick();

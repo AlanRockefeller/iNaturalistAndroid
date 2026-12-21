@@ -33,7 +33,7 @@ public class ObservationSound implements BaseColumns, Serializable {
     public static final int OBSERVATION_SOUNDS_URI_CODE = 1802;
     public static final int OBSERVATION_SOUND_ID_URI_CODE = 1687;
 
-    public static final String AUTHORITY = "org.inaturalist.android.observation_sound";
+    public static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".observation_sound";
     public static final Uri CONTENT_URI = Uri.parse("content://" + AUTHORITY + "/observation_sounds");
     public static final String DEFAULT_SORT_ORDER = "id ASC, _id ASC";
     public static final String REVERSE_DEFAULT_SORT_ORDER = "id DESC, _id DESC";

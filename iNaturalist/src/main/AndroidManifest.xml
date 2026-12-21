@@ -23,10 +23,10 @@
     <uses-feature android:name="android.hardware.location.gps" />
 
     <permission
-        android:name="org.inaturalist.android.permission.MAPS_RECEIVE"
+        android:name="${applicationId}.permission.MAPS_RECEIVE"
         android:protectionLevel="signature" />
 
-    <uses-permission android:name="org.inaturalist.android.permission.MAPS_RECEIVE" />
+    <uses-permission android:name="${applicationId}.permission.MAPS_RECEIVE" />
 
     <uses-feature
         android:glEsVersion="0x00020000"
@@ -45,9 +45,10 @@
     </queries>
 
     <application
+        android:allowBackup="${allowAppBackup}"
         android:name=".INaturalistApp"
         tools:replace="android:label"
-        android:label="@string/app_title"
+        android:label="${appLabel}"
         android:icon="@mipmap/app_icon"
         android:largeHeap="true"
         android:supportsRtl="true"
@@ -79,7 +80,7 @@
         <activity
             android:name=".TutorialActivity"
             android:configChanges="orientation"
-            android:label="iNaturalist">
+            android:label="${launcherLabel}">
             <meta-data
                 android:name="android.support.PARENT_ACTIVITY"
                 android:value=".ObservationListActivity" />
@@ -102,11 +103,11 @@
         <activity
             android:name=".UserActivity"
             android:configChanges="orientation"
-            android:label="iNaturalist"></activity>
+            android:label="${launcherLabel}"></activity>
         <activity
             android:name=".GuideTaxonActivity"
             android:configChanges="orientation"
-            android:label="iNaturalist">
+            android:label="${launcherLabel}">
             <meta-data
                 android:name="android.support.PARENT_ACTIVITY"
                 android:value=".GuideDetails" />
@@ -191,7 +192,7 @@
         <activity
             android:name=".ProjectSelectorActivity"
             android:configChanges="orientation"
-            android:label="iNaturalist"
+            android:label="${launcherLabel}"
             android:theme="@style/iNatAppThemeCustomActionBar"
             android:windowSoftInputMode="adjustResize"></activity>
         <activity
@@ -201,7 +202,10 @@
         <activity
             android:name=".TaxonSearchActivity"
             android:configChanges="orientation"
-            android:label="iNaturalist"></activity>
+            android:label="${launcherLabel}"></activity>
+        <activity android:name=".BrowserLoginActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="false" />
         <activity
             android:name=".LoginSignupActivity"
             android:configChanges="orientation"
@@ -271,25 +275,25 @@
             android:name=".ObservationListActivity"
             android:exported="true"
             android:configChanges="orientation"
-            android:label="iNaturalist">
+            android:label="${launcherLabel}">
             <intent-filter>
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalist"
+            android:name="${applicationId}.ObservationListActivity.inaturalist"
             android:targetActivity=".ObservationListActivity"
             android:enabled="true"
             android:exported="true"
             android:configChanges="orientation"
-            android:label="iNaturalist">
+            android:label="${launcherLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistcanada"
+            android:name="${applicationId}.ObservationListActivity.inaturalistcanada"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -301,31 +305,31 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.naturalistacolombia"
+            android:name="${applicationId}.ObservationListActivity.naturalistacolombia"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
             android:exported="true"
-            android:label="iNaturalist">
+            android:label="${launcherLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.naturalista"
+            android:name="${applicationId}.ObservationListActivity.naturalista"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
             android:exported="true"
-            android:label="iNaturalist">
+            android:label="${launcherLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.naturewatchnz"
+            android:name="${applicationId}.ObservationListActivity.naturewatchnz"
             android:targetActivity=".ObservationListActivity"
             android:enabled="false"
             android:exported="true"
@@ -337,7 +341,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.biodiversity4all"
+            android:name="${applicationId}.ObservationListActivity.biodiversity4all"
             android:targetActivity=".ObservationListActivity"
             android:enabled="false"
             android:exported="true"
@@ -349,7 +353,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistpanama"
+            android:name="${applicationId}.ObservationListActivity.inaturalistpanama"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -361,7 +365,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistecuador"
+            android:name="${applicationId}.ObservationListActivity.inaturalistecuador"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -373,7 +377,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistaustralia"
+            android:name="${applicationId}.ObservationListActivity.inaturalistaustralia"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -385,7 +389,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistfi"
+            android:name="${applicationId}.ObservationListActivity.inaturalistfi"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -397,7 +401,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistcl"
+            android:name="${applicationId}.ObservationListActivity.inaturalistcl"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -409,7 +413,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistgr"
+            android:name="${applicationId}.ObservationListActivity.inaturalistgr"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -421,7 +425,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistlu"
+            android:name="${applicationId}.ObservationListActivity.inaturalistlu"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -433,7 +437,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistuk"
+            android:name="${applicationId}.ObservationListActivity.inaturalistuk"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -445,7 +449,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistil"
+            android:name="${applicationId}.ObservationListActivity.inaturalistil"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -457,7 +461,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.argentinat"
+            android:name="${applicationId}.ObservationListActivity.argentinat"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -469,7 +473,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistcr"
+            android:name="${applicationId}.ObservationListActivity.inaturalistcr"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -481,7 +485,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistgt"
+            android:name="${applicationId}.ObservationListActivity.inaturalistgt"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -493,7 +497,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalistse"
+            android:name="${applicationId}.ObservationListActivity.inaturalistse"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -505,7 +509,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.naturalistauy"
+            android:name="${applicationId}.ObservationListActivity.naturalistauy"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -517,7 +521,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".ObservationListActivity.inaturalisttw"
+            android:name="${applicationId}.ObservationListActivity.inaturalisttw"
             android:targetActivity=".ObservationListActivity"
             android:configChanges="orientation"
             android:enabled="false"
@@ -532,7 +536,7 @@
             android:name=".ObservationEditorSlider"
             android:configChanges="orientation"
             android:exported="true"
-            android:label="iNaturalist"
+            android:label="${launcherLabel}"
             android:theme="@style/iNatAppThemeCustomActionBar">
             <meta-data
                 android:name="android.support.PARENT_ACTIVITY"
@@ -634,7 +638,7 @@
 
         <provider
             android:name=".ObservationProvider"
-            android:authorities="org.inaturalist.android.observation;org.inaturalist.android.observation_sound;org.inaturalist.android.observation_photo;org.inaturalist.android.project;org.inaturalist.android.project_observation;org.inaturalist.android.project_field;org.inaturalist.android.project_field_value"></provider>
+            android:authorities="${applicationId}.observation;${applicationId}.observation_sound;${applicationId}.observation_photo;${applicationId}.project;${applicationId}.project_observation;${applicationId}.project_field;${applicationId}.project_field_value"></provider>
 
         <activity
             android:name=".ProfileEditor"

@@ -895,7 +895,7 @@ public class BaseFragmentActivity extends AppCompatActivity {
 
                 signOut(BaseFragmentActivity.this);
 
-                Intent intent2 = new Intent(BaseFragmentActivity.this, LoginSignupActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                Intent intent2 = new Intent(BaseFragmentActivity.this, BuildConfig.USE_PKCE ? BrowserLoginActivity.class : LoginSignupActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 intent2.putExtra(LoginSignupActivity.SIGNUP, true);
                 startActivityForResult(intent2, REQUEST_CODE_LOGIN_SIGNUP);
 
@@ -906,7 +906,7 @@ public class BaseFragmentActivity extends AppCompatActivity {
                 Logger.tag(TAG).info("User changed password via website");
 
                 // This means the user has changed his password on the website
-                Intent intent2 = new Intent(BaseFragmentActivity.this, LoginSignupActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                Intent intent2 = new Intent(BaseFragmentActivity.this, BuildConfig.USE_PKCE ? BrowserLoginActivity.class : LoginSignupActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 intent2.putExtra(LoginSignupActivity.SIGNUP, false);
                 intent2.putExtra(LoginSignupActivity.PASSWORD_CHANGED, true);
                 startActivityForResult(intent2, REQUEST_CODE_LOGIN_SIGNUP);

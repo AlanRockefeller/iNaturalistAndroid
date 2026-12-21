@@ -127,7 +127,6 @@ public class SignInTask extends AsyncTask<String, Void, String> {
             loginType = AnalyticsClient.EVENT_VALUE_GOOGLE_PLUS;
         }
 
-        Logger.tag(TAG).info("onPostExecute: " + result + ":" + loginType + ":" + mInvalidated + ":" + mLoginErrorMessage);
 
         if (result != null) {
             Toast.makeText(mActivity, mActivity.getString(R.string.signed_in), Toast.LENGTH_SHORT).show();

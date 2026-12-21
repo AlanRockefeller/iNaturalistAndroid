@@ -10,3 +10,11 @@ build
 local.properties
 .gradle
 *.iml
+
+# Local test credentials and Android build artifacts
+.env
+.env.*
+*.apk
+*.aab
+*.jks
+*.keystore

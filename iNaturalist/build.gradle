@@ -37,6 +37,8 @@ allprojects {
     }
 }
 
+def usePkce = project.hasProperty('usePkce')
+
 android {
     namespace 'org.inaturalist.android'
 
@@ -62,7 +64,14 @@ android {
     }
 
     defaultConfig {
-        applicationId "org.inaturalist.android"
+        applicationId usePkce ? "org.inaturalist.android.idtest" : "org.inaturalist.android"
+        buildConfigField "boolean", "USE_PKCE", usePkce.toString()
+        manifestPlaceholders = [
+            appAuthRedirectScheme: usePkce ? "io.github.alanrockefeller.inatidtest" : "org.inaturalist.android.unused",
+            launcherLabel: usePkce ? "iNat ID Test" : "iNaturalist",
+            appLabel: usePkce ? "iNat ID Test" : "@string/app_title",
+            allowAppBackup: !usePkce
+        ]
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
 
@@ -75,6 +84,7 @@ android {
 
     buildTypes {
         debug {
+            debuggable !usePkce
             minifyEnabled false
         }
         release {
@@ -113,6 +123,7 @@ dependencies {
     implementation project(':library')
     implementation project(':urlImageViewHelper')
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation 'net.openid:appauth:0.11.1'
     implementation 'androidx.appcompat:appcompat:1.0.0'
     implementation 'jp.wasabeef:picasso-transformations:2.4.0'
     implementation 'com.google.android.material:material:1.0.0'

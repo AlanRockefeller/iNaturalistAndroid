@@ -149,6 +149,7 @@ public class INaturalistServiceImplementation {
         GOOGLE,
         FACEBOOK,
         OAUTH_PASSWORD,
+        PKCE,
     };
 
     public INaturalistServiceImplementation(Context context) {
@@ -5835,7 +5836,7 @@ public class INaturalistServiceImplementation {
     private String getAnonymousJWTToken() {
         String anonymousApiSecret = mContext.getString(R.string.jwt_anonymous_api_secret);
 
-        if (anonymousApiSecret == null) return null;
+        if (anonymousApiSecret == null || anonymousApiSecret.isEmpty()) return null;
 
         Map<String, Object> claims = new HashMap<>();
         claims.put("application", "android");
@@ -5965,7 +5966,9 @@ public class INaturalistServiceImplementation {
         if (authenticated) {
             if (useJWTToken && allowAnonymousJWTToken && (mCredentials == null)) {
                 // User not logged in, but allow using anonymous JWT
-                requestBuilder.addHeader("Authorization", getAnonymousJWTToken());
+                String anonymousToken = getAnonymousJWTToken();
+                if (anonymousToken == null) return null;
+                requestBuilder.addHeader("Authorization", anonymousToken);
             } else {
                 ensureCredentials();
 
@@ -6320,7 +6323,6 @@ public class INaturalistServiceImplementation {
             content = response.body().string();
             response.close();
 
-            Logger.tag(TAG).debug(String.format("RESP2: %s", content));
 
             json = new JSONObject(content);
             if (!json.has("login")) {

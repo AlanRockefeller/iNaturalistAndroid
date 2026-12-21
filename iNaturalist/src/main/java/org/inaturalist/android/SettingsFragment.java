@@ -292,6 +292,8 @@ public class SettingsFragment extends PreferenceFragmentCompat {
             }
         });
 
+        // Account deletion requires password re-verification and a separate OAuth scope.
+        if (BuildConfig.USE_PKCE) mDeleteAccount.setEnabled(false);
         mDeleteAccount.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
             @Override
             public boolean onPreferenceClick(Preference preference) {
