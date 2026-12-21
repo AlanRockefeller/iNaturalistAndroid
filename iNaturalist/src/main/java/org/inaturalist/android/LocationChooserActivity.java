@@ -19,7 +19,6 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Point;
 import android.location.Address;
-import android.location.Geocoder;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -70,14 +69,6 @@ import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.Marker;
 import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.android.gms.maps.model.VisibleRegion;
-import com.google.android.libraries.places.api.Places;
-import com.google.android.libraries.places.api.model.AutocompletePrediction;
-import com.google.android.libraries.places.api.model.AutocompleteSessionToken;
-import com.google.android.libraries.places.api.model.Place;
-import com.google.android.libraries.places.api.model.RectangularBounds;
-import com.google.android.libraries.places.api.net.FetchPlaceRequest;
-import com.google.android.libraries.places.api.net.FindAutocompletePredictionsRequest;
-import com.google.android.libraries.places.api.net.PlacesClient;
 import com.livefront.bridge.Bridge;
 
 public class LocationChooserActivity extends AppCompatActivity implements LocationListener {
@@ -90,7 +81,6 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
     protected static final String PLACE_GUESS = "place_guess";
 
     protected static final int REQUEST_CODE_CHOOSE_PINNED_LOCATION = 0x1000;
-    private static final String REGEX_LAT_LNG = "-?\\d+(.\\d+)?[ ]*,[ ]*-?\\d+(.\\d+)?";
     private static final double EARTH_RADIUS = 6371009;
 
     private GoogleMap mMap;
@@ -123,11 +113,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
     private TextView mActionBarAccuracy;
     private TextView mActionBarAccuracyPrefix;
     private Handler mHandler;
-    private AutocompleteSessionToken mAutoCompleteToken;
-    private PlacesClient mPlacesClient;
 
-    private List<INatPlace> mPlaces = new ArrayList<>();
-    private LocationChooserPlaceAdapter mPlaceAdapter = null;
     private ListView mLocationList;
     private ProgressBar mLoadingSearch;
     private boolean mNoMapRefresh;
@@ -153,8 +139,6 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
         mLocationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
         mHandler = new Handler();
 
-        mAutoCompleteToken = AutocompleteSessionToken.newInstance();
-        if (Places.isInitialized()) mPlacesClient = Places.createClient(this);
 
         mApp = (INaturalistApp) getApplicationContext();
         mApp.applyLocaleSettings(getBaseContext());
@@ -321,139 +305,48 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
 
         mLocationList.setOnItemClickListener((adapterView, view, index, l) -> {
             INatPlace place = (INatPlace) view.getTag();
-            if (place.id == null) {
-                selectLocation(place);
-                return;
-            }
-
-            // End the autocomplete session with one details request for the chosen place.
-            FetchPlaceRequest request = FetchPlaceRequest.builder(place.id,
-                    Arrays.asList(Place.Field.LOCATION, Place.Field.VIEWPORT))
-                    .setSessionToken(mAutoCompleteToken).build();
-            mAutoCompleteToken = AutocompleteSessionToken.newInstance();
-            mHelper.loading();
-            mPlacesClient.fetchPlace(request).addOnCompleteListener(this, task -> {
-                mHelper.stopLoading();
-                Place result = task.isSuccessful() ? task.getResult().getPlace() : null;
-                LatLng location = result == null ? null : result.getLocation();
-                if (location == null) {
-                    mHelper.alert(getString(R.string.location_not_found));
-                    return;
-                }
-                place.latitude = location.latitude;
-                place.longitude = location.longitude;
-                LatLngBounds viewport = result.getViewport();
-                place.accuracy = 10.0;
-                if (viewport != null) {
-                    LatLng center = viewport.getCenter();
-                    LatLng northeast = viewport.northeast;
-                    place.accuracy = Math.max(
-                            distanceInMeters(location.latitude, location.longitude, center.latitude, center.longitude),
-                            distanceInMeters(location.latitude, location.longitude, northeast.latitude, northeast.longitude));
-                }
-                selectLocation(place);
-            });
+            selectLocation(place);
         });
 
         refreshMapType();
         updateObservationVisibility();
     }
 
+    private final PlaceLookup forward = new PlaceLookup();
+    private final PlaceLookup reverse = new PlaceLookup();
+
     private void refreshPlaceQuery() {
+        String query = mLocationSearch.getText().toString().trim();
+        forward.cancel();
+        mLocationList.setAdapter(null);
+        mLoadingSearch.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+        if (query.isEmpty()) return;
+        forward.search(getApplicationContext(), query, (places, done) -> {
+            mLocationList.setAdapter(new LocationChooserPlaceAdapter(this, places));
+            mLocationList.setVisibility(View.VISIBLE);
+            mLoadingSearch.setVisibility(done ? View.GONE : View.VISIBLE);
+            mLocationSearch.setError(done && places.isEmpty() && query.length() >= 2
+                    ? getString(R.string.location_not_found) : null);
+        });
+    }
+
+    private void cancelGuess() {
         mHandler.removeCallbacksAndMessages(null);
-        mHandler.postDelayed(() -> {
-            if (mMap == null) return;
-            String query = mLocationSearch.getText().toString();
+        reverse.cancel();
+        mGeodecodingPlaceName = false;
+    }
 
-            if (query.length() == 0) {
-                mLoadingSearch.setVisibility(View.GONE);
-                mLocationList.setVisibility(View.VISIBLE);
-                return;
-            }
-
-            mLoadingSearch.setVisibility(View.VISIBLE);
-            mLocationList.setVisibility(View.GONE);
-
-            VisibleRegion region = mMap.getProjection().getVisibleRegion();
-
-            RectangularBounds bounds;
-
-            if (region.farRight.latitude >= region.nearLeft.latitude) {
-                bounds = RectangularBounds.newInstance(
-                        region.nearLeft,
-                        region.farRight);
-            } else {
-                 bounds = RectangularBounds.newInstance(
-                        region.farRight,
-                        region.nearLeft);
-            }
-
-            if (query.matches(REGEX_LAT_LNG)) {
-                // Lat/lng search (not a place search)
-                double lat = Double.valueOf(query.split(",")[0].trim());
-                double lng = Double.valueOf(query.split(",")[1].trim());
-                Logger.tag(TAG).info("Location search for lat/lng: " + lat + "/" + lng);
-
-                mPlaces = new ArrayList<>();
-
-                INatPlace inatPlace = new INatPlace();
-                inatPlace.id = null;
-                inatPlace.title = String.format(getString(R.string.location_lat_lng), lat, lng);
-                inatPlace.subtitle = null;
-                inatPlace.latitude = lat;
-                inatPlace.longitude = lng;
-                inatPlace.accuracy = Double.valueOf(0);
-
-                mPlaces.add(inatPlace);
-
-                // Refresh results
-
-                mPlaceAdapter = new LocationChooserPlaceAdapter(this, mPlaces);
-
-                runOnUiThread(() -> {
-                    mLocationList.setAdapter(mPlaceAdapter);
-                    mLoadingSearch.setVisibility(View.GONE);
-                    mLocationList.setVisibility(View.VISIBLE);
-                });
-
-
-                return;
-            }
-
-            if (mPlacesClient == null) {
-                mLoadingSearch.setVisibility(View.GONE);
-                return;
-            }
-            FindAutocompletePredictionsRequest request = FindAutocompletePredictionsRequest.builder()
-                    .setSessionToken(mAutoCompleteToken)
-                    .setLocationBias(bounds)
-                    .setQuery(query)
-                    .build();
-
-
-            mPlacesClient.findAutocompletePredictions(request).addOnCompleteListener(this, task -> {
-                if (!query.contentEquals(mLocationSearch.getText())) return;
-                mPlaces = new ArrayList<>();
-                if (task.isSuccessful()) {
-                    for (AutocompletePrediction prediction : task.getResult().getAutocompletePredictions()) {
-                        INatPlace place = new INatPlace();
-                        place.id = prediction.getPlaceId();
-                        place.title = prediction.getPrimaryText(null).toString();
-                        place.subtitle = prediction.getSecondaryText(null).toString();
-                        mPlaces.add(place);
-                    }
-                } else {
-                    Logger.tag(TAG).error("Place search failed: " + task.getException());
-                }
-                mPlaceAdapter = new LocationChooserPlaceAdapter(this, mPlaces);
-                mLocationList.setAdapter(mPlaceAdapter);
-                mLoadingSearch.setVisibility(View.GONE);
-                mLocationList.setVisibility(View.VISIBLE);
-            });
-        }, 500);
+    @Override
+    protected void onDestroy() {
+        forward.cancel();
+        cancelGuess();
+        super.onDestroy();
     }
 
     private void selectLocation(INatPlace place) {
+        cancelGuess();
+        mLocationSetByPinnedLocation = false;
+        mZoomToLocation = true;
         mLongitude = place.longitude;
         mLatitude = place.latitude;
         mAccuracy = place.accuracy;
@@ -479,6 +372,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
     }
 
     private void hideLocationSearch() {
+        forward.cancel();
         if (!mLocationSearchOpen) return;
 
         Animation moveDown = AnimationUtils.loadAnimation(LocationChooserActivity.this, R.anim.slide_down);
@@ -573,7 +467,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
         double latitude = mLatitude;
         mNoMapRefresh = true;
         
-        if ((longitude != 0) && (latitude != 0)) {
+        if (longitude != 0 || latitude != 0 || mZoomToLocation) {
             DisplayMetrics metrics = new DisplayMetrics();
             getWindowManager().getDefaultDisplay().getMetrics(metrics);
             int screenWidth = metrics.widthPixels;
@@ -808,6 +702,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
             @Override
             public void onClick(DialogInterface dialogInterface, int i) {
                 // OK - update place guess
+                cancelGuess();
                 mPlaceGuess = input.getText().toString();
                 refreshActionBar();
             }
@@ -902,58 +797,23 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
         }
     }
 
-   private void guessLocation() {
+    private void guessLocation() {
         mGeodecodingPlaceName = true;
         refreshActionBar();
-
-        (new Thread(new Runnable() {
-            @Override
-            public void run() {
-                Geocoder geocoder = new Geocoder(getApplicationContext(), Locale.getDefault());
-                try {
-                    final StringBuilder location = new StringBuilder();
-                    List<Address> addresses = geocoder.getFromLocation(mLatitude, mLongitude, 10);
-                    if ((null != addresses) && (addresses.size() > 0)) {
-                        for (Address address : addresses) {
-                            if (address.getThoroughfare() == null) {
-                                for (int i = 0; i <= address.getMaxAddressLineIndex(); i++) {
-                                    location.append(address.getAddressLine(i));
-                                    location.append(" ");
-                                }
-
-                                break;
-                            }
-                        }
-
-                        runOnUiThread(() -> {
-                            mGeodecodingPlaceName = false;
-                            if (!mLocationSetByPinnedLocation) {
-                                mPlaceGuess = location.toString();
-                                refreshActionBar();
-                            }
-                        });
-
-                    } else {
-                        runOnUiThread(() -> {
-                            mGeodecodingPlaceName = false;
-                            refreshActionBar();
-                        });
-                    }
-                } catch (IOException e) {
-                    Logger.tag(TAG).error(e);
-                    runOnUiThread(() -> {
-                        mGeodecodingPlaceName = false;
-                        refreshActionBar();
-                    });
-                }
+        Double lat = mLatitude, lon = mLongitude;
+        reverse.reverse(getApplicationContext(), lat, lon, (places, done) -> {
+            mGeodecodingPlaceName = false;
+            if (lat.equals(mLatitude) && lon.equals(mLongitude)
+                    && !mLocationSetByPinnedLocation && !places.isEmpty()) {
+                mPlaceGuess = places.get(0).title;
             }
-        })).start();
+            refreshActionBar();
+        });
     }
-  
+
 	@Override
 	public void onLocationChanged(Location location) {
         if (location != null) {
-            Logger.tag(TAG).info("Location changed: " + location.getLatitude() + " and " + location.getLongitude());
             mLocationManager.removeUpdates(this);
 
         	LatLng camLocation = new LatLng(location.getLatitude(), location.getLongitude());
@@ -1008,6 +868,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
                 mAccuracy = data.getDoubleExtra(PinnedLocationSearchActivity.ACCURACY, 0);
                 List<String> values = Arrays.asList(getResources().getStringArray(R.array.geoprivacy_values));
                 mGeoprivacySpinner.setSelection(values.indexOf(data.getStringExtra(PinnedLocationSearchActivity.GEOPRIVACY)));
+                cancelGuess();
                 mPlaceGuess = data.getStringExtra(PinnedLocationSearchActivity.TITLE);
                 mLocationSetByPinnedLocation = true;
                 mGeodecodingPlaceName = false;
@@ -1132,12 +993,10 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
         }
 
         if (locationIsGood(mCurrentLocation)) {
-            Logger.tag(TAG).debug("place was good, removing updates.  mCurrentLocation: " + mCurrentLocation);
             stopGetLocation();
         }
 
         if (locationRequestIsOld() && locationIsGoodEnough(mCurrentLocation)) {
-            Logger.tag(TAG).debug("place request was old and place was good enough, removing updates.  mCurrentLocation: " + mCurrentLocation);
             stopGetLocation();
         }
     }

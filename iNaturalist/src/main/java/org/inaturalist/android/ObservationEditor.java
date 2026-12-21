@@ -75,7 +75,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.location.Address;
-import android.location.Geocoder;
+
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -2565,54 +2565,25 @@ public class ObservationEditor extends Fragment {
     }
 
 
+    private final PlaceLookup reverse = new PlaceLookup();
+
     private void guessLocation(boolean fromPhoto) {
-        if ((mObservation.latitude == null) || (mObservation.longitude == null)) {
-            return;
-        }
-
-        (new Thread(new Runnable() {
-            @Override
-            public void run() {
-                if (getActivity() == null) return;
-
-                Geocoder geocoder = new Geocoder(getActivity().getApplicationContext(), Locale.getDefault());
-                try {
-                    final StringBuilder location = new StringBuilder();
-                    List<Address> addresses = geocoder.getFromLocation(mObservation.latitude, mObservation.longitude, 10);
-                    if ((null != addresses) && (addresses.size() > 0) && (getActivity() != null)) {
-                        for (Address address : addresses) {
-                            if (address.getThoroughfare() == null) {
-                                for (int i = 0; i <= address.getMaxAddressLineIndex(); i++) {
-                                    location.append(address.getAddressLine(i));
-                                    location.append(" ");
-                                }
-
-                                break;
-                            }
-                        }
-
-                        getActivity().runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                setPlaceGuess(location.toString());
-
-                                if (fromPhoto) {
-                                    // Save observation immediately (in case the app gets killed before officially saving the observation)
-                                    ContentValues cv = mObservation.getContentValues();
-                                    Logger.tag(TAG).debug("guessLocation: Update: " + mUri + ":" + cv);
-                                    getActivity().getContentResolver().update(mUri, cv, null, null);
-                                }
-                            }
-                        });
-
-                    }
-                } catch (IOException e) {
-                    Logger.tag(TAG).error(e);
-                } catch (IllegalArgumentException e) {
-                    Logger.tag(TAG).error(e);
-                }
+        if (getActivity() == null) return;
+        Observation target = mObservation;
+        Double lat = target.latitude, lon = target.longitude;
+        String original = mLocationGuess.getText().toString();
+        reverse.reverse(getActivity().getApplicationContext(), lat, lon, (places, done) -> {
+            if (places.isEmpty() || getActivity() == null || target != mObservation
+                    || !lat.equals(target.latitude) || !lon.equals(target.longitude)
+                    || !original.contentEquals(mLocationGuess.getText())) return;
+            setPlaceGuess(places.get(0).title);
+            if (fromPhoto) {
+                ContentValues values = new ContentValues();
+                values.put(Observation.PLACE_GUESS, target.place_guess);
+                values.put(Observation.PRIVATE_PLACE_GUESS, target.private_place_guess);
+                getActivity().getContentResolver().update(mUri, values, null, null);
             }
-        })).start();
+        });
     }
 
     private void setPlaceGuess(String placeGuess) {
@@ -4961,6 +4932,7 @@ public class ObservationEditor extends Fragment {
 
     @Override
     public void onDestroy() {
+        reverse.cancel();
         if ((mCursor != null) && (!mCursor.isClosed())) mCursor.close();
 
         super.onDestroy();

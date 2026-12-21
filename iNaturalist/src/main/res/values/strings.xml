@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="area_center">iNaturalist area center • refine on map</string>
     <string name="identification_unconfirmed">Could not confirm your identification. Check the observation before trying again.</string>
     <string name="email_address">Email Address</string>
     <string name="delete_observation">Delete observation</string>

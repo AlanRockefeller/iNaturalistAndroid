@@ -42,9 +42,6 @@ import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GooglePlayServicesUtil;
 import com.google.android.gms.common.api.GoogleApiClient;
 import com.google.android.gms.location.LocationServices;
-import com.google.maps.GeoApiContext;
-import com.google.maps.TimeZoneApi;
-import com.google.maps.model.LatLng;
 import com.squareup.picasso.Picasso;
 import com.squareup.picasso.Target;
 
@@ -3413,10 +3410,6 @@ public class INaturalistServiceImplementation {
     }
 
     private void getTimezoneByCurrentLocation(IOnTimezone cb) {
-        if ("disabled".equals(mContext.getString(R.string.gmaps2_api_key))) {
-            cb.onTimezone(null);
-            return;
-        }
         getLocation(new IOnLocation() {
             @Override
             public void onLocation(Location location) {
@@ -3426,38 +3419,8 @@ public class INaturalistServiceImplementation {
                     return;
                 }
 
-                // Convert coordinates to timezone
-                GeoApiContext context = new GeoApiContext.Builder()
-                        .apiKey(mContext.getString(R.string.gmaps2_api_key))
-                        .build();
-
-                LatLng currentLocation = new LatLng(location.getLatitude(), location.getLongitude());
-                String zoneIdName = null;
-
-                try {
-                    TimeZone zone = TimeZoneApi.getTimeZone(context, currentLocation).await();
-                    zoneIdName = zone.getID();
-                } catch (NoClassDefFoundError exc) {
-                    // Not working on older Androids
-                    Logger.tag(TAG).error(exc);
-                    cb.onTimezone(null);
-                    return;
-                } catch (Exception exc) {
-                    // Couldn't convert coordinates to timezone
-                    Logger.tag(TAG).error(exc);
-                    cb.onTimezone(null);
-                    return;
-                }
-
-                // Next, convert from standard zone name into iNaturalist-API-accepted name
-                if (!TIMEZONE_ID_TO_INAT_TIMEZONE.containsKey(zoneIdName)) {
-                    // Timezone is unsupported by iNaturalist
-                    cb.onTimezone(null);
-                    return;
-                }
-
-                String zoneName = TIMEZONE_ID_TO_INAT_TIMEZONE.get(zoneIdName);
-                cb.onTimezone(zoneName);
+                String id = OfflineZones.lookup(mContext, location.getLatitude(), location.getLongitude());
+                cb.onTimezone(TIMEZONE_ID_TO_INAT_TIMEZONE.get(id));
             }
         });
     }

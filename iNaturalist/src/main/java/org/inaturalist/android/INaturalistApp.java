@@ -13,7 +13,6 @@ import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.LocationSettingsRequest;
 import com.google.android.gms.location.LocationSettingsResult;
 import com.google.android.gms.location.LocationSettingsStatusCodes;
-import com.google.android.libraries.places.api.Places;
 import com.livefront.bridge.Bridge;
 import com.livefront.bridge.SavedStateHandler;
 import com.squareup.picasso.LruCache;
@@ -323,9 +322,6 @@ public class INaturalistApp extends MultiDexApplication implements OnMapsSdkInit
         }
         applyLocaleSettings();
 
-        if (!"disabled".equals(getString(R.string.gmaps2_api_key)) && !Places.isInitialized()) {
-            Places.initializeWithNewPlacesApiEnabled(this, getString(R.string.gmaps2_api_key));
-        }
 
         // Create the root offline guides directory, if needed
         GuideXML.createOfflineGuidesDirectory(this);
