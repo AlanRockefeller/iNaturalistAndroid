@@ -259,6 +259,7 @@ public class ObservationEditor extends Fragment {
     @State public boolean captureEdited;
     @State public boolean automaticInstant;
     @State public boolean selectedCoordinates;
+    @State public boolean automaticLocality;
     @State public boolean inferredClock;
     @State public boolean mPhotoImported = false;
 
@@ -2368,7 +2369,14 @@ public class ObservationEditor extends Fragment {
                 mObservedOnButton.setTextColor(Color.BLACK);
             } else {
                 String previousZone = mObservation.time_zone;
-                applyCapture(CaptureTime.resolve(date + "T" + time, offset, zone));
+                // A new date can have a different DST offset from the original photo.
+                CaptureTime edited = CaptureTime.resolve(date + "T" + time,
+                        !draft && zone != null ? null : offset, zone);
+                if (!draft && zone != null && edited.zone == null) {
+                    mHelper.alert(getString(R.string.invalid_local_time));
+                    return;
+                }
+                applyCapture(edited);
                 if (!draft && zone != null && zone.equals(mObservation.time_zone))
                     mObservation.time_zone = previousZone;
             }
@@ -2620,6 +2628,7 @@ public class ObservationEditor extends Fragment {
         if (getActivity() == null) return;
         Observation target = mObservation;
         Double lat = target.latitude, lon = target.longitude;
+        if (automaticLocality) setPlaceGuess(null);
         if (target.place_guess != null || target.private_place_guess != null) return;
         String original = mLocationGuess.getText().toString();
         reverse.reverse(getActivity().getApplicationContext(), lat, lon, (places, done) -> {
@@ -2627,6 +2636,7 @@ public class ObservationEditor extends Fragment {
                     || !lat.equals(target.latitude) || !lon.equals(target.longitude)
                     || !original.contentEquals(mLocationGuess.getText())) return;
             setPlaceGuess(places.get(0).title);
+            automaticLocality = true;
             if (fromPhoto) {
                 ContentValues values = new ContentValues();
                 values.put(Observation.PLACE_GUESS, target.place_guess);
@@ -2637,6 +2647,7 @@ public class ObservationEditor extends Fragment {
     }
 
     private void setPlaceGuess(String placeGuess) {
+        automaticLocality = false;
         if (placeGuess != null) {
             placeGuess = placeGuess.trim();   
         }
@@ -2973,6 +2984,7 @@ public class ObservationEditor extends Fragment {
                 mObservation.geoprivacy = geoprivacy;
                 updateObservationVisibilityDescription();
 
+                reverse.cancel();
                 setPlaceGuess(placeGuess);
 
                 if ((mObservation.geoprivacy != null) && ((mObservation.geoprivacy.equals("private") || mObservation.geoprivacy.equals("obscured")))) {
@@ -3845,13 +3857,21 @@ public class ObservationEditor extends Fragment {
                 } catch (ParseException ignored) { /* Preserve any existing date. */ }
             }
 
-            if (automaticInstant) updateCaptureZone();
+            if (automaticInstant && !captureEdited && mObservation.id == null) {
+                // Imported media without a usable timestamp must not inherit today's date.
+                automaticInstant = false;
+                mObservation.observed_on = mDateSetByUser = null;
+                mObservation.time_observed_at = mTimeSetByUser = null;
+                mObservation.time_zone = mObservation.observed_on_string = null;
+                mObservedOnStringTextView.setText("");
+            }
             is.close();
             observationToUi();
 
             // Save imported photo metadata (in case app will get killed)
             ContentValues cv = mObservation.getContentValues();
-            Logger.tag(TAG).debug("importPhotoMetadata: Update: " + mUri + ":" + cv);
+            if (mObservation.observed_on == null) cv.putNull(Observation.OBSERVED_ON);
+            if (mObservation.time_observed_at == null) cv.putNull(Observation.TIME_OBSERVED_AT);
             getActivity().getContentResolver().update(mUri, cv, null, null);
         } catch (IOException e) {
             Logger.tag(TAG).error("couldn't find " + photoUri);

@@ -230,7 +230,8 @@ public class LocationDetailsActivity extends AppCompatActivity implements Locati
                     // Check if we were successful in obtaining the map.
                     if (mMap != null) {
                         // The Map is verified. It is now safe to manipulate the map.
-                        if (mApp.isLocationPermissionGranted()) {
+                        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             try {
                                 mMap.setMyLocationEnabled(true);
                             } catch (SecurityException revoked) {

@@ -693,7 +693,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
         input.setMaxLines(1);
         input.setSingleLine(true);
 
-        String placeGuess = mPlaceGuess;
+        String placeGuess = mPlaceGuess == null ? "" : mPlaceGuess;
         input.setText(placeGuess);
         input.setSelection(0, placeGuess.length());
 

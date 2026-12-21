@@ -48,7 +48,7 @@ final class PlaceLookup {
     void search(Context context, String query, Result result) {
         cancel();
         main.postDelayed(() -> {
-            if (query.matches("[+\\-.,0-9\\s]+")) {
+            if (!query.matches("[0-9]{4,10}") && query.matches("[+\\-.,0-9\\s]+")) {
                 List<INatPlace> points = new ArrayList<>();
                 String[] pair = query.split("\\s*,\\s*|\\s+", -1);
                 if (pair.length == 2) {
