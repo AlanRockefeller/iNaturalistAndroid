@@ -100,7 +100,9 @@ Android location permissions and Play services location are independent of the k
   results per lookup instance in memory. A system geocoder may keep working after cancellation.
 * Decimal pairs such as `-10.577, -75.404` are parsed locally. A selected point or GPS fix
   may trigger reverse geocoding. Android can send the exact point to its provider even
-  for obscured or private records. No provider or no answer leaves manual locality editing
+  for obscured or private records. Automatic locality notes use town, state or province,
+  and country when available. Rural labels can use a named feature or county. The app
+  skips street address lines. No provider or no answer leaves manual locality editing
   available. Airplane mode prevents live requests while entering sensitive records.
 * Map tiles and camera viewports reveal areas to Google and iNaturalist. Device location
   services may use network assistance. Pinned locations, nearby queries, suggestions

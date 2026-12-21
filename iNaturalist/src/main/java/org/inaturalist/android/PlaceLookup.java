@@ -105,16 +105,18 @@ final class PlaceLookup {
                     Geocoder geo = new Geocoder(context, locale);
                     List<Address> addresses = query == null ? geo.getFromLocation(lat, lon, 8)
                             : geo.getFromLocationName(query, 6);
-                    if (addresses != null) for (Address address : addresses) {
-                        if (query != null && !(address.hasLatitude() && address.hasLongitude())) continue;
-                        boolean street = query == null && address.getThoroughfare() != null;
-                        String label = street ? address.getLocality() : address.getAddressLine(0);
-                        if (label == null) label = address.getLocality();
-                        if (label == null && !street) label = address.getFeatureName();
-                        if (label == null) label = address.getAdminArea();
-                        add(items, label, address.getCountryName(),
-                                query == null ? lat : address.getLatitude(),
-                                query == null ? lon : address.getLongitude(), 1000);
+                    if (query == null) {
+                        add(items, reverseLabel(addresses), null, lat, lon, 0);
+                    } else if (addresses != null) {
+                        for (Address address : addresses) {
+                            if (!(address.hasLatitude() && address.hasLongitude())) continue;
+                            String label = address.getAddressLine(0);
+                            if (label == null) label = address.getLocality();
+                            if (label == null) label = address.getFeatureName();
+                            if (label == null) label = address.getAdminArea();
+                            add(items, label, address.getCountryName(),
+                                    address.getLatitude(), address.getLongitude(), 1000);
+                        }
                     }
                 }
             } catch (Exception unavailable) { /* Device provider may be absent or offline. */ }
@@ -153,6 +155,51 @@ final class PlaceLookup {
             } catch (Exception unavailable) { /* Keep native matches. */ }
             receive.show(items, true);
         }));
+    }
+
+    // A street result can still have the best town and region. Never copy its
+    // house number or street line into an automatically generated observation.
+    static String reverseLabel(List<Address> addresses) {
+        if (addresses == null) return null;
+        String best = null;
+        int bestScore = 0;
+        for (Address address : addresses) {
+            String town = clean(address.getLocality());
+            String region = clean(address.getAdminArea());
+            String country = clean(address.getCountryName());
+            if (country == null) country = clean(address.getCountryCode());
+            String place = town;
+            if (place == null) place = clean(address.getSubLocality());
+            if (place == null && address.getThoroughfare() == null
+                    && address.getSubThoroughfare() == null) {
+                place = clean(address.getFeatureName());
+                if (place != null && (place.matches("[0-9]+") || place.equals(address.getPostalCode()))) {
+                    place = null;
+                }
+            }
+            if (place == null) place = clean(address.getSubAdminArea());
+            // Prefer a town over broader results. Break ties by completeness,
+            // retaining provider order and keeping each result's hierarchy intact.
+            int score = (town != null ? 8 : place != null ? 4 : 0)
+                    + (region != null ? 2 : 0) + (country != null ? 1 : 0);
+            if (score <= bestScore) continue;
+            List<String> parts = new ArrayList<>(3);
+            for (String part : new String[]{place, region, country}) {
+                if (part == null) continue;
+                boolean duplicate = false;
+                for (String existing : parts) {
+                    if (part.equalsIgnoreCase(existing)) duplicate = true;
+                }
+                if (!duplicate) parts.add(part);
+            }
+            best = android.text.TextUtils.join(", ", parts);
+            bestScore = score;
+        }
+        return best;
+    }
+
+    private static String clean(String value) {
+        return value == null || value.trim().isEmpty() ? null : value.trim();
     }
 
     private static void add(List<INatPlace> items, String title, String subtitle,

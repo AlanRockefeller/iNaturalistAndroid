@@ -107,7 +107,6 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import android.text.Editable;
 import android.text.Html;
-import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.DisplayMetrics;
 import android.util.Pair;
@@ -2169,7 +2168,6 @@ public class ObservationEditor extends Fragment {
         mIsCaptive = mObservation.captive != null && mObservation.captive;
         ((CheckBox)mRootView.findViewById(R.id.is_captive_checkbox)).setChecked(mIsCaptive);
 
-        mLocationGuess.setInputType(InputType.TYPE_TEXT_FLAG_CAP_WORDS);
 
         if ((mObservation.place_guess != null) || (mObservation.private_place_guess != null)) {
             mLocationGuess.setText(mObservation.private_place_guess != null ? mObservation.private_place_guess : mObservation.place_guess);
