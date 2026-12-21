@@ -9,6 +9,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -267,6 +268,19 @@ public class ObservationViewerSlider extends AppCompatActivity {
             mCursor = getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
                     conditions, null, Observation.DEFAULT_SORT_ORDER);
 
+        }
+
+        @Override
+        public Parcelable saveState() {
+            Parcelable state = super.saveState();
+            if (state instanceof Bundle) {
+                // FragmentStatePagerAdapter 1.5.4 puts every discarded page in "states".
+                // Sending that history to Android when opening Add ID can overflow Binder.
+                // Keep the live fragment references and pager position for result delivery.
+                // After recreation, discarded pages can be rebuilt from the observations.
+                ((Bundle) state).remove("states");
+            }
+            return state;
         }
 
         @Override
