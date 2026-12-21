@@ -26,6 +26,12 @@ The comparisons below are pinned to that commit, so they stay accurate as the of
 - [All changes compared with official iNaturalist Android](https://github.com/inaturalist/iNaturalistAndroid/compare/952fd84b6cdfe59c1b0a7ffae9d6cdba24ef78e7...AlanRockefeller:iNaturalistAndroid:3533faefd6786efe4cd9550e0731c68c68455d09) as of the
   `v1.38.8-idtest.1` release — 17 commits, 61 files.
 
+Release APKs are built from this source. GitHub Actions builds them from the public code
+using the [build workflow](.github/workflows/test-apk.yml), not on a personal computer. Each
+build log records the APK's SHA-256. A download with the same hash is that build's output,
+unchanged. Only the signing key and a restricted Google Maps key come from outside the
+repository, and neither adds code. Each release explains how to check the hash and signature.
+
 ## Download the GitHub build
 
 Open [Build iNat ID Test APK](https://github.com/AlanRockefeller/iNaturalistAndroid/actions/workflows/test-apk.yml),
