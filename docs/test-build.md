@@ -113,7 +113,11 @@ Android location permissions and Play services location are independent of the k
 An automatic capture has a known instant. The editor shows UTC until a geographic zone
 is known. A photo or manual clock is a local reading. A valid EXIF OffsetTimeOriginal
 takes precedence over conflicting GPS. Otherwise changing draft coordinates recomputes
-the instant from the same clock. Existing saved zones are preserved. A location-free
+the instant from the same clock. Confirming an unchanged picker leaves the original
+instant, seconds and offset intact. If moving a manually timed draft would turn a known
+past instant into a future one, the editor keeps the instant, shows its local time in the
+new zone and explains why. A future time entered directly is rejected before it replaces
+the previous value. Original photo readings and existing saved zones are preserved. A location-free
 reading stays unzoned, carried internally as UTC calendar fields without sending a
 fabricated instant. The server may interpret an unzoned reading using account defaults.
 Verify the clock before sync. Account registration uses the existing iNaturalist zone
@@ -188,11 +192,15 @@ live iNaturalist service, so submitting a test identification affects a real obs
    Oxapampa, Oaxaca, Bogotá, a reserve and a street in rapid succession. Select a result,
    refine the point, try a decimal pair, current GPS, pinned places and manual locality.
    Save and reopen. Repeat offline with no tiles and verify manual edits survive.
-3. Set the phone to California. Offline, import Peruvian and Mexican photos near midnight
+3. In a new draft, move from Peru to Kathmandu, confirm the unchanged time and date,
+   then move back. Verify that the original Peru date and time return, including across
+   midnight. An actual edit to a past time should retain that local reading where valid.
+   Discard the draft using Back and confirm the discard.
+4. Set the phone to California. Offline, import Peruvian and Mexican photos near midnight
    with and without offsets and GPS. Check 2021 versus 2023 Mexican summer times,
    cross a zone boundary, edit the time, rotate and reopen. Confirm an existing saved
    observation retains its original time when only its description changes.
-4. Only with a real observation you intend to publish, sync and compare the website’s
+5. Only with a real observation you intend to publish, sync and compare the website’s
    date, local clock, location and privacy. Follow the [pager test](explore-identifications.md)
    through 112 observations, opening and canceling Add ID repeatedly. Check Maps usage
    in Cloud Console after the run.

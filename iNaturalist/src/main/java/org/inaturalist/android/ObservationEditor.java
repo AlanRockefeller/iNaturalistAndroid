@@ -122,7 +122,6 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.CheckBox;
-import android.widget.DatePicker;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -131,7 +130,6 @@ import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TableLayout;
 import android.widget.TextView;
-import android.widget.TimePicker;
 import android.widget.Toast;
 
 import okhttp3.OkHttpClient;
@@ -1137,6 +1135,7 @@ public class ObservationEditor extends Fragment {
                 DatePickerFragment newFragment = new DatePickerFragment();
 
                 Bundle args = new Bundle();
+                args.putBoolean("hasValue", mDateSetByUser != null);
                 args.putSerializable("date", mObservation.observed_on != null ? mObservation.observed_on : new Timestamp(Long.valueOf(System.currentTimeMillis())));
                 if (mTimeSetByUser != null) args.putString("zone", clock().getID());
                 newFragment.setArguments(args);
@@ -1151,6 +1150,7 @@ public class ObservationEditor extends Fragment {
                 TimePickerFragment newFragment = new TimePickerFragment();
 
                 Bundle args = new Bundle();
+                args.putBoolean("hasValue", mTimeSetByUser != null);
                 args.putSerializable("time", mObservation.time_observed_at != null ? mObservation.time_observed_at : new Timestamp(Long.valueOf(System.currentTimeMillis())));
                 if (mTimeSetByUser != null) args.putString("zone", clock().getID());
                 newFragment.setArguments(args);
@@ -1765,7 +1765,7 @@ public class ObservationEditor extends Fragment {
                                 Timestamp refDate = mDateSetByUser;
                                 SimpleDateFormat day = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
                                 day.setTimeZone(clock());
-                                changeClock(day.format(refDate), null);
+                                changeClock(day.format(refDate), null, true);
                             } else {
                                 // No time nor date
                                 mObservedOnStringTextView.setText("");
@@ -2347,25 +2347,41 @@ public class ObservationEditor extends Fragment {
         if (mObservation.time_observed_at == null) return;
         String id = locationZone();
         if (automaticInstant) {
-            mObservation.time_zone = id == null ? "Etc/UTC" : id;
-            SimpleDateFormat iso = new SimpleDateFormat(CaptureTime.ISO, Locale.US);
-            iso.setTimeZone(clock());
-            mObservation.observed_on_string = iso.format(mObservation.time_observed_at);
-            mObservedOnStringTextView.setText(mObservation.observed_on_string);
-            mObservedOnButton.setText(displayDate(mObservation.observed_on));
-            mTimeObservedAtButton.setText(displayTime(mObservation.time_observed_at));
+            applyCapture(CaptureTime.atInstant(mObservation.time_observed_at, id));
         } else if (inferredClock && mObservation.observed_on_string != null) {
+            String wall = mObservation.observed_on_string;
+            long now = System.currentTimeMillis();
             try {
-                applyCapture(CaptureTime.resolve(mObservation.observed_on_string, null, id));
+                // Preserve original EXIF readings even if the camera clock is wrong.
+                CaptureTime next = captureEdited
+                        ? CaptureTime.relocateManual(wall, id, mObservation.time_observed_at,
+                                mObservation.time_zone, now)
+                        : CaptureTime.resolve(wall, null, id);
+                boolean changedZone = !java.util.Objects.equals(id, mObservation.time_zone);
+                applyCapture(next);
+                if (!wall.equals(next.text)) {
+                    mHelper.alert(getString(R.string.location_kept_capture_instant));
+                } else if (changedZone && next.future(now)) {
+                    mHelper.alert(getString(R.string.review_future_time));
+                }
             } catch (ParseException ignored) { /* Keep the original reading. */ }
         }
     }
 
     private void changeClock(String date, String time) {
+        changeClock(date, time, false);
+    }
+
+    private void changeClock(String date, String time, boolean removingTime) {
         boolean draft = automaticInstant || inferredClock || mObservation.time_zone == null;
         String zone = draft ? locationZone() : region();
         String offset = CaptureTime.offset(mObservation.observed_on_string);
         try {
+            long now = System.currentTimeMillis();
+            if (!removingTime && CaptureTime.futureDay(date, zone, offset, now)) {
+                mHelper.alert(getString(R.string.choose_past_capture));
+                return;
+            }
             if (time == null) {
                 Timestamp stamp = new Timestamp(INaturalistApp.DATE_FORMAT.parse(date).getTime());
                 mObservation.observed_on = mDateSetByUser = stamp;
@@ -2376,10 +2392,14 @@ public class ObservationEditor extends Fragment {
             } else {
                 String previousZone = mObservation.time_zone;
                 // A new date can have a different DST offset from the original photo.
-                CaptureTime edited = CaptureTime.resolve(date + "T" + time,
-                        !draft && zone != null ? null : offset, zone);
-                if (!draft && zone != null && edited.zone == null) {
+                String fixedOffset = !draft && zone != null ? null : offset;
+                CaptureTime edited = CaptureTime.resolve(date + "T" + time, fixedOffset, zone);
+                if (zone != null && edited.zone == null && fixedOffset == null) {
                     mHelper.alert(getString(R.string.invalid_local_time));
+                    return;
+                }
+                if (edited.future(now)) {
+                    mHelper.alert(getString(R.string.choose_past_capture));
                     return;
                 }
                 applyCapture(edited);
@@ -2412,7 +2432,7 @@ public class ObservationEditor extends Fragment {
     private ArrayList<ProjectField> mProjectFields;
     @State public HashMap<Integer, ProjectFieldValue> mProjectFieldValues = null;
 
-    public static class DatePickerFragment extends DialogFragment implements DatePickerDialog.OnDateSetListener {
+    public static class DatePickerFragment extends DialogFragment {
         private DatePickerDialog.OnDateSetListener mOnDateSetListener = null;
 
         public void setOnDateSetListener(DatePickerDialog.OnDateSetListener listener) {
@@ -2432,8 +2452,13 @@ public class ObservationEditor extends Fragment {
             java.util.Calendar local = java.util.Calendar.getInstance();
             if (args != null && args.containsKey("zone")) local.setTimeZone(TimeZone.getTimeZone(args.getString("zone")));
             local.setTime(refDate);
+            boolean hasValue = args != null && args.getBoolean("hasValue");
+            DatePickerDialog.OnDateSetListener listener = (view, year, month, day) -> {
+                if (hasValue && CaptureTime.sameDay(local, year, month, day)) return;
+                if (mOnDateSetListener != null) mOnDateSetListener.onDateSet(view, year, month, day);
+            };
             try {
-                return new DatePickerDialog(getActivity(), mOnDateSetListener,
+                return new DatePickerDialog(getActivity(), listener,
                         local.get(java.util.Calendar.YEAR),
                         local.get(java.util.Calendar.MONTH),
                         local.get(java.util.Calendar.DAY_OF_MONTH));
@@ -2456,12 +2481,9 @@ public class ObservationEditor extends Fragment {
             }
         }
 
-        public void onDateSet(DatePicker view, int year, int month, int day) {
-            mOnDateSetListener.onDateSet(view, year, month, day);
-        }
     }
 
-    public static class TimePickerFragment extends DialogFragment implements TimePickerDialog.OnTimeSetListener {
+    public static class TimePickerFragment extends DialogFragment {
         private TimePickerDialog.OnTimeSetListener mOnTimeSetListener = null;
 
         public void setOnTimeSetListener(TimePickerDialog.OnTimeSetListener listener) {
@@ -2483,7 +2505,12 @@ public class ObservationEditor extends Fragment {
             java.util.Calendar local = java.util.Calendar.getInstance();
             if (args != null && args.containsKey("zone")) local.setTimeZone(TimeZone.getTimeZone(args.getString("zone")));
             local.setTime(refDate);
-            return new TimePickerDialog(getActivity(), mOnTimeSetListener,
+            boolean hasValue = args != null && args.getBoolean("hasValue");
+            TimePickerDialog.OnTimeSetListener listener = (view, hour, minute) -> {
+                if (hasValue && CaptureTime.sameMinute(local, hour, minute)) return;
+                if (mOnTimeSetListener != null) mOnTimeSetListener.onTimeSet(view, hour, minute);
+            };
+            return new TimePickerDialog(getActivity(), listener,
                     local.get(java.util.Calendar.HOUR_OF_DAY),
                     local.get(java.util.Calendar.MINUTE),
                     false);
@@ -2499,10 +2526,6 @@ public class ObservationEditor extends Fragment {
             }
         }
 
-        @Override
-        public void onTimeSet(TimePicker view, int hourOfDay, int minute) {
-            mOnTimeSetListener.onTimeSet(view, hourOfDay, minute);
-        }
     }
 
 

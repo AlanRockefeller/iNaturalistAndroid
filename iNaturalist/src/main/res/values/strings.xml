@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="choose_past_capture">That date or time is in the future. Choose the current time or an earlier one.</string>
+    <string name="location_kept_capture_instant">That clock time would be in the future here. The observation now shows the same moment in the new location’s time zone.</string>
     <string name="review_future_time">Upload paused. Check the future observation date and time.</string>
     <string name="invalid_local_time">This local time is unavailable in the saved time zone. Choose another time.</string>
     <string name="time_zone_data">Offline time zone boundaries</string>
