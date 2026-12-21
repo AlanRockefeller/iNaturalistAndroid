@@ -13,7 +13,6 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
@@ -67,8 +66,8 @@ import com.ablanco.zoomy.Zoomy;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.bumptech.glide.load.resource.gif.GifDrawable;
 import com.bumptech.glide.request.RequestOptions;
+import com.bumptech.glide.request.target.DrawableImageViewTarget;
 import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
 import com.evernote.android.state.State;
@@ -104,7 +103,6 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -183,7 +181,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
     private View mRootView;
 
-    private ObservationReceiver mObservationReceiver;
+    // Restored pages may already have comments and skip the initial fetch.
+    private final ObservationReceiver mObservationReceiver = new ObservationReceiver();
 
     @State(AndroidStateBundlers.BetterJSONListBundler.class) public ArrayList<BetterJSONObject> mFavorites = null;
     @State(AndroidStateBundlers.BetterJSONListBundler.class) public ArrayList<BetterJSONObject> mCommentsIds = null;
@@ -272,16 +271,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     private TextView mMetadataObservationURL;
     private ViewGroup mMetadataObservationURLRow;
 
-	@Override
-	public void onStop() {
-		super.onStop();
-
-        if (mPhotosAdapter != null) {
-            mPhotosAdapter.close();
-        }
-	}
-
-
     @Override
     public void onAnnotationCollapsedExpanded() {
         // Annotation has been expanded / collapsed - resize the list to show it
@@ -338,7 +327,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         private Cursor mSoundCursor = null;
 
         private List<SoundPlayer> mPlayers = new ArrayList<>();
-        private HashMap<Integer, Bitmap> mBitmaps = new HashMap<>();
 
 
         public void close() {
@@ -595,7 +583,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                     thumbnailUrl = imageUrl.substring(0, imageUrl.lastIndexOf('/') + 1) + "small" + extension;
                 }
 
-                RequestBuilder thumbnailRequest = Glide.with(getActivity())
+                RequestBuilder<Drawable> thumbnailRequest = Glide.with(getActivity())
                         .load(thumbnailUrl);
 
 
@@ -603,26 +591,10 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         .load(largeSizeUrl)
                         .thumbnail(thumbnailRequest)
                         .apply(RequestOptions.diskCacheStrategyOf(DiskCacheStrategy.AUTOMATIC))
-                        .into(new CustomTarget<Drawable>() {
-                            @Override
-                            public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
-                                // Save downloaded bitmap into local file
-                                imageView.setImageDrawable(resource);
-
-                                if (resource instanceof BitmapDrawable) {
-                                    mBitmaps.put(position, ((BitmapDrawable)resource).getBitmap());
-                                } else if (resource instanceof GifDrawable) {
-                                    mBitmaps.put(position, ((GifDrawable) resource).getFirstFrame());
-                                }
-                            }
-
-                            @Override
-                            public void onLoadCleared(@Nullable Drawable placeholder) {
-                            }
-
+                        .into(new DrawableImageViewTarget(imageView) {
                             @Override
                             public void onLoadFailed(@Nullable Drawable errorDrawable) {
-                                // Failed to load observation photo
+                                super.onLoadFailed(errorDrawable);
                                 try {
                                     JSONObject eventParams = new JSONObject();
                                     eventParams.put(AnalyticsClient.EVENT_PARAM_SIZE, AnalyticsClient.EVENT_PARAM_VALUE_MEDIUM);
@@ -649,7 +621,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                     bitmapImage = BitmapFactory.decodeFile(photoFilename, options);
                     bitmapImage = ImageUtils.rotateAccordingToOrientation(bitmapImage, photoFilename);
                     imageView.setImageBitmap(bitmapImage);
-                    mBitmaps.put(position, bitmapImage);
                 } catch (Exception e) {
                     Logger.tag(TAG).error(e);
                 }
@@ -663,7 +634,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         @Override
                         public void onViewBeforeStartedZooming(View view) {
                             imageView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                            imageView.setImageBitmap(mBitmaps.get(position));
                         }
                         @Override
                         public void onViewStartedZooming(View view) {
@@ -706,7 +676,13 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
         @Override
         public void destroyItem(ViewGroup container, int position, Object object) {
-            ((ViewPager) container).removeView((View) object);
+            View page = (View) object;
+            if (page instanceof ImageView) {
+                Zoomy.unregister(page);
+                Glide.with(page.getContext().getApplicationContext()).clear(page);
+                ((ImageView) page).setImageDrawable(null);
+            }
+            container.removeView(page);
         }
 
         public void destroy() {
@@ -1080,7 +1056,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         }
 
         if ((mObservation != null) && (mObsJson == null)) {
-            mObservationReceiver = new ObservationReceiver();
             IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
             Logger.tag(TAG).info("Registering ACTION_OBSERVATION_RESULT");
             BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
@@ -1117,6 +1092,17 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             }
         }
 
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (mPhotosViewPager != null) mPhotosViewPager.setAdapter(null);
+        if (mPhotosAdapter != null) {
+            mPhotosAdapter.destroy();
+            mPhotosAdapter.close();
+            mPhotosAdapter = null;
+        }
+        super.onDestroyView();
     }
 
     @Override
@@ -1554,7 +1540,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                     }
                 }
                 intent.putExtra(IdentificationActivity.OBSERVATION, mObsJson);
-                getActivity().startActivityForResult(intent, NEW_ID_REQUEST_CODE);
+                startActivityForResult(intent, NEW_ID_REQUEST_CODE);
             }
         });
 
@@ -1822,7 +1808,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     private void getCommentIdList() {
         if ((mObservation != null) && (mObservation.id != null) && (mCommentsIds == null)) {
             BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
-            mObservationReceiver = new ObservationReceiver();
             IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
             Logger.tag(TAG).info("Registering ACTION_OBSERVATION_RESULT");
             BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
@@ -2637,7 +2622,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
             // Re-download the observation JSON so we'll refresh the annotations
 
-            mObservationReceiver = new ObservationReceiver();
             IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
             Logger.tag(TAG).info("Registering ACTION_OBSERVATION_RESULT");
             BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
@@ -2938,14 +2922,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
             mLoadingObservation = false;
 
-            boolean isSharedOnApp = intent.getBooleanExtra(INaturalistService.IS_SHARED_ON_APP, false);
-            Observation observation;
-            if (isSharedOnApp) {
-                observation = (Observation) mApp.getServiceResult(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
-            } else {
-                observation = (Observation) intent.getSerializableExtra(INaturalistService.OBSERVATION_RESULT);
-            }
-
+            Observation observation = (Observation) intent.getSerializableExtra(INaturalistService.OBSERVATION_RESULT);
 
             if (mObservation == null) {
                 reloadObservation(null, false);
@@ -2966,12 +2943,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 return;
             }
 
-            String obsJson;
-            if (isSharedOnApp) {
-                obsJson = (String) mApp.getServiceResult(INaturalistService.OBSERVATION_JSON_RESULT + mObservation.id);
-            } else {
-                obsJson = intent.getStringExtra(INaturalistService.OBSERVATION_JSON_RESULT);
-            }
+            String obsJson = intent.getStringExtra(INaturalistService.OBSERVATION_JSON_RESULT);
 
             if ((!mReadOnly) && (mObservation != null) && (mUri != null)) {
                 if (
@@ -3264,11 +3236,13 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
     private void reloadPhotos() {
         mLoadingPhotos.setVisibility(View.GONE);
-        if (mPhotosAdapter != null) {
-            mPhotosAdapter.close();
-        }
+        PhotosViewPagerAdapter previous = mPhotosAdapter;
         mPhotosAdapter = new PhotosViewPagerAdapter();
         mPhotosViewPager.setAdapter(mPhotosAdapter);
+        if (previous != null) {
+            previous.destroy();
+            previous.close();
+        }
         mIndicator.setViewPager(mPhotosViewPager);
 
         if (mApp.isLayoutRTL()) mPhotosViewPager.setCurrentItem(mPhotosAdapter.getCount() - 1);
@@ -3443,6 +3417,10 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         serviceIntent.putExtra(INaturalistService.IDENTIFICATION_BODY, idRemarks);
                         serviceIntent.putExtra(INaturalistService.DISAGREEMENT, disagreement);
                         serviceIntent.putExtra(INaturalistService.FROM_VISION, fromSuggestion);
+                        // Keep the current list visible if the refresh fails.
+                        mReloadTaxon = true;
+                        IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
+                        BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
                         INaturalistService.callService(getActivity(), serviceIntent);
 
                         try {
@@ -3454,17 +3432,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         } catch (JSONException e) {
                             Logger.tag(TAG).error(e);
                         }
-
-
-                        // Show a loading progress until the new comments/IDs are loaded
-                        mCommentsIds = null;
-                        refreshActivity();
-
-                        // Refresh the comment/id list
-                        mReloadTaxon = true;
-                        IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
-                        BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
-
                     }
                 });
 

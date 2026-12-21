@@ -45,21 +45,9 @@ public class ObservationViewerSlider extends AppCompatActivity {
     private INaturalistApp mApp;
 
     @Override
-    public void onPause() {
-        super.onPause();
-        if (mPagerAdapter != null) {
-            mPagerAdapter.onPause();
-        }
-    }
-
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-
-        if (mPagerAdapter != null) {
-            mPagerAdapter.onResume();
-        }
+    protected void onDestroy() {
+        if (mPagerAdapter != null) mPagerAdapter.close();
+        super.onDestroy();
     }
 
     @Override
@@ -103,6 +91,8 @@ public class ObservationViewerSlider extends AppCompatActivity {
 
     @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        // Fragment-owned requests (including IDs) must reach the original, possibly restored page.
+        super.onActivityResult(requestCode, resultCode, data);
         int position = mPager.getCurrentItem();
         Fragment fragment = mFragmentsByPositions.get(position);
 
@@ -112,7 +102,6 @@ public class ObservationViewerSlider extends AppCompatActivity {
             // Just pass through these types of activity results
             case ObservationViewerFragment.OBSERVATION_PHOTOS_REQUEST_CODE:
             case ObservationViewerFragment.REQUEST_CODE_LOGIN:
-            case ObservationViewerFragment.NEW_ID_REQUEST_CODE:
             case ObservationViewerFragment.SHARE_REQUEST_CODE:
                 fragment.onActivityResult(requestCode, resultCode, data);
                 return;
@@ -148,28 +137,12 @@ public class ObservationViewerSlider extends AppCompatActivity {
         private GetAdditionalObsReceiver mGetAdditionalObsReceiver;
         private boolean mNoMoreObsLeft = false;
 
-        public void onPause() {
+        // Register once in the constructor so pagination can finish while the ID screen is open.
+        void close() {
             BaseFragmentActivity.safeUnregisterReceiver(mExploreResultsReceiver, ObservationViewerSlider.this);
             BaseFragmentActivity.safeUnregisterReceiver(mGetAdditionalObsReceiver, ObservationViewerSlider.this);
+            if (mCursor != null) mCursor.close();
         }
-
-
-        public void onResume() {
-            if (mSearchFilters != null) {
-                mExploreResultsReceiver = new ExploreResultsReceiver();
-                IntentFilter filter = new IntentFilter();
-                filter.addAction(INaturalistService.EXPLORE_GET_OBSERVATIONS_RESULT);
-                BaseFragmentActivity.safeRegisterReceiver(mExploreResultsReceiver, filter, ObservationViewerSlider.this);
-            }
-
-            if (!mIsReadOnly) {
-                mGetAdditionalObsReceiver = new GetAdditionalObsReceiver();
-                IntentFilter filter = new IntentFilter();
-                filter.addAction(INaturalistService.ACTION_GET_ADDITIONAL_OBS_RESULT);
-                BaseFragmentActivity.safeRegisterReceiver(mGetAdditionalObsReceiver, filter, ObservationViewerSlider.this);
-            }
-        }
-
 
         public ScreenSlidePagerAdapter(FragmentManager fm) {
             super(fm);
@@ -265,6 +238,7 @@ public class ObservationViewerSlider extends AppCompatActivity {
             }
             conditions += ") AND (is_deleted = 0 OR is_deleted is NULL)"; // Don't show deleted observations
 
+            if (mCursor != null) mCursor.close();
             mCursor = getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
                     conditions, null, Observation.DEFAULT_SORT_ORDER);
 
@@ -344,6 +318,13 @@ public class ObservationViewerSlider extends AppCompatActivity {
                 }
             }
 
+            return fragment;
+        }
+
+        @Override
+        public Object instantiateItem(ViewGroup container, int position) {
+            // Restored fragments bypass getItem().
+            Fragment fragment = (Fragment) super.instantiateItem(container, position);
             mFragmentsByPositions.put(position, fragment);
             return fragment;
         }

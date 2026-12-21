@@ -6,14 +6,12 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 
-import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.viewpager.widget.PagerAdapter;
 import androidx.viewpager.widget.ViewPager;
@@ -24,17 +22,14 @@ import com.ablanco.zoomy.Zoomy;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.bumptech.glide.load.resource.gif.GifDrawable;
 import com.bumptech.glide.request.RequestOptions;
-import com.bumptech.glide.request.target.CustomTarget;
-import com.bumptech.glide.request.transition.Transition;
+import com.bumptech.glide.request.target.DrawableImageViewTarget;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.tinylog.Logger;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 
 class PhotosViewPagerAdapter extends PagerAdapter {
@@ -46,7 +41,6 @@ class PhotosViewPagerAdapter extends PagerAdapter {
     private Cursor mImageCursor = null;
     private boolean mIsExternal = false;
 
-    private HashMap<Integer, Bitmap> mBitmaps = new HashMap<>();
 
     public PhotosViewPagerAdapter(Context context, Observation observation, String obsJson) {
         mObservation = observation;
@@ -132,33 +126,17 @@ class PhotosViewPagerAdapter extends PagerAdapter {
                 thumbnailUrl = imageUrl.substring(0, imageUrl.lastIndexOf('/') + 1) + "small" + extension;
             }
 
-            RequestBuilder thumbnailRequest = Glide.with(mContext).load(thumbnailUrl);
+            RequestBuilder<Drawable> thumbnailRequest = Glide.with(mContext).load(thumbnailUrl);
 
 
             Glide.with(mContext)
                     .load(largeSizeUrl)
                     .thumbnail(thumbnailRequest)
                     .apply(RequestOptions.diskCacheStrategyOf(DiskCacheStrategy.AUTOMATIC))
-                    .into(new CustomTarget<Drawable>() {
-                        @Override
-                        public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
-                            // Save downloaded bitmap into local file
-                            imageView.setImageDrawable(resource);
-
-                            if (resource instanceof BitmapDrawable) {
-                                mBitmaps.put(position, ((BitmapDrawable)resource).getBitmap());
-                            } else if (resource instanceof GifDrawable) {
-                                mBitmaps.put(position, ((GifDrawable) resource).getFirstFrame());
-                            }
-                        }
-
-                        @Override
-                        public void onLoadCleared(@Nullable Drawable placeholder) {
-                        }
-
+                    .into(new DrawableImageViewTarget(imageView) {
                         @Override
                         public void onLoadFailed(@Nullable Drawable errorDrawable) {
-                            // Failed to load observation photo
+                            super.onLoadFailed(errorDrawable);
                             try {
                                 JSONObject eventParams = new JSONObject();
                                 eventParams.put(AnalyticsClient.EVENT_PARAM_SIZE, AnalyticsClient.EVENT_PARAM_VALUE_MEDIUM);
@@ -183,7 +161,6 @@ class PhotosViewPagerAdapter extends PagerAdapter {
                 bitmapImage = BitmapFactory.decodeFile(photoFilename, options);
                 bitmapImage = ImageUtils.rotateAccordingToOrientation(bitmapImage, photoFilename);
                 imageView.setImageBitmap(bitmapImage);
-                mBitmaps.put(position, bitmapImage);
             } catch (Exception e) {
                 Logger.tag(TAG).error(e);
             }
@@ -197,7 +174,6 @@ class PhotosViewPagerAdapter extends PagerAdapter {
                     @Override
                     public void onViewBeforeStartedZooming(View view) {
                         imageView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                        imageView.setImageBitmap(mBitmaps.get(position));
                     }
                     @Override
                     public void onViewStartedZooming(View view) {
@@ -225,7 +201,13 @@ class PhotosViewPagerAdapter extends PagerAdapter {
 
     @Override
     public void destroyItem(ViewGroup container, int position, Object object) {
-        ((ViewPager) container).removeView((View) object);
+        View page = (View) object;
+        if (page instanceof ImageView) {
+            Zoomy.unregister(page);
+            Glide.with(page.getContext().getApplicationContext()).clear(page);
+            ((ImageView) page).setImageDrawable(null);
+        }
+        container.removeView(page);
     }
 
 }

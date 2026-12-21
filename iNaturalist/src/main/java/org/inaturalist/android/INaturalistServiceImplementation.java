@@ -1470,9 +1470,9 @@ public class INaturalistServiceImplementation {
                 String jsonString = observationJson != null ? observationJson.toString() : null;
                 Observation observation = observationJson == null ? null : new Observation(new BetterJSONObject(jsonString));
 
-                mApp.setServiceResult(ACTION_OBSERVATION_RESULT + id, observation);
-                mApp.setServiceResult(OBSERVATION_JSON_RESULT + id, observationJson != null ? jsonString : null);
-                reply.putExtra(IS_SHARED_ON_APP, true);
+                // Local broadcasts stay in-process. Keep each response only until delivery.
+                reply.putExtra(OBSERVATION_RESULT, observation);
+                reply.putExtra(OBSERVATION_JSON_RESULT, jsonString);
                 LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
 
 
@@ -3283,6 +3283,19 @@ public class INaturalistServiceImplementation {
     }
 
     private void addIdentification(int observationId, int taxonId, String body, boolean disagreement, boolean fromVision) throws AuthenticationException {
+        boolean confirmed = false;
+        try {
+            confirmed = postIdentification(observationId, taxonId, body, disagreement, fromVision);
+        } finally {
+            if (!confirmed) {
+                // A timeout can follow a successful write. Avoid duplicate submissions.
+                mHandler.post(() -> Toast.makeText(mContext.getApplicationContext(),
+                        R.string.identification_unconfirmed, Toast.LENGTH_LONG).show());
+            }
+        }
+    }
+
+    private boolean postIdentification(int observationId, int taxonId, String body, boolean disagreement, boolean fromVision) throws AuthenticationException {
         JSONObject params = new JSONObject();
         JSONObject id = new JSONObject();
         try {
@@ -3294,10 +3307,13 @@ public class INaturalistServiceImplementation {
 
             params.put("identification", id);
         } catch (JSONException e) {
-            e.printStackTrace();
+            Logger.tag(TAG).error(e);
+            return false;
         }
 
-        JSONArray arrayResult = post(API_HOST + "/identifications", params);
+        JSONArray result = post(API_HOST + "/identifications", params);
+        return result != null && result.length() > 0 && mResponseErrors == null
+                && mLastStatusCode >= 200 && mLastStatusCode < 300;
     }
 
     // Updates a user's inat network settings

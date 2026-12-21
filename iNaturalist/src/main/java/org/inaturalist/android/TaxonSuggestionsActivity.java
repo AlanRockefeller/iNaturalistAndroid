@@ -319,6 +319,13 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
 
 
     @Override
+    protected void onDestroy() {
+        if (mPhotosViewPager != null) mPhotosViewPager.setAdapter(null);
+        if (mPhotosAdapter != null && mPhotosAdapter.getCursor() != null) mPhotosAdapter.getCursor().close();
+        super.onDestroy();
+    }
+
+    @Override
     public void onCreate(Bundle savedInstanceState) {
         requestWindowFeature(Window.FEATURE_INDETERMINATE_PROGRESS);
         requestWindowFeature(Window.FEATURE_PROGRESS);
