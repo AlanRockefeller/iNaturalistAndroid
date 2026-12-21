@@ -119,6 +119,12 @@ fabricated instant. The server may interpret an unzoned reading using account de
 Verify the clock before sync. Account registration uses the existing iNaturalist zone
 name table. Empty libraries no longer trigger changes to account preferences.
 
+A new observation with a resolved future capture time stays on the device. My
+Observations labels it “Upload paused.” Correct its date or time and save to make it
+eligible for sync. The clock passing the original time does not release a held draft.
+Other eligible observations can still upload. A failed batch no longer immediately
+restarts itself or shows the successful upload banner.
+
 The uncompressed asset uses a one-degree offset table and clipped polygons with holes,
 mapped lazily from the APK. No startup polygon load or separate service is required.
 We chose [timezone-boundary-builder 2026f](https://github.com/evansiroky/timezone-boundary-builder/releases/tag/2026f)

@@ -514,7 +514,8 @@ class ObservationCursorAdapter extends SimpleCursorAdapter implements AbsListVie
         String speciesGuessValue = c.getString(c.getColumnIndexOrThrow(Observation.SPECIES_GUESS));
         String[] photoInfo = obsUUID != null ? mPhotoInfo.get(obsUUID) : null;
         boolean hasSounds = (obsUUID != null && mHasSounds.get(obsUUID) != null);
-        boolean hasErrors = (mApp.getErrorsForObservation(((int)(externalObsId > 0 ? externalObsId : obsId))).length() > 0);
+        boolean held = DraftUpload.held(mApp, c);
+        boolean hasErrors = held || (mApp.getErrorsForObservation(((int)(externalObsId > 0 ? externalObsId : obsId))).length() > 0);
         Trace.endSection();
 
         Trace.beginSection("setup_VH");
@@ -834,7 +835,8 @@ class ObservationCursorAdapter extends SimpleCursorAdapter implements AbsListVie
         if (hasErrors)  {
             view.setBackgroundResource(R.drawable.observation_item_error_background);
             if (!mIsGrid) {
-                placeGuess.setText(R.string.needs_your_attention);
+                placeGuess.setText(held ? R.string.review_future_time : R.string.needs_your_attention);
+                if (held) dateObserved.setVisibility(View.GONE);
                 locationIcon.setVisibility(View.GONE);
             }
         } else {

@@ -2207,7 +2207,12 @@ public class ObservationEditor extends Fragment {
         uiToObservation();
 
         if (!noValidation) {
-            Logger.tag(TAG).info("Checking observation: " + mObservation.id + ": " + mObservation._id + ": " + mObservation.created_at + "; " + mObservation.observed_on);
+            if (mObservation.id == null && mObservation.time_observed_at != null
+                    && UploadBatch.future(mObservation.time_observed_at.getTime(),
+                    mObservation.time_zone, mObservation.observed_on_string, System.currentTimeMillis())) {
+                mHelper.alert(getString(R.string.review_future_time));
+                return false;
+            }
             if ((mObservation.id != null) && (mObservation.created_at != null) && (mObservation.observed_on != null) &&
                     (mObservation.observed_on.after(mObservation.created_at))) {
                 Logger.tag(TAG).error("Invalid observation date - " + mObservation.observed_on.after(mObservation.created_at));
@@ -2235,6 +2240,7 @@ public class ObservationEditor extends Fragment {
                 }
                 Logger.tag(TAG).debug("save: Update: " + mUri + ":" + cv);
                 getActivity().getContentResolver().update(mUri, cv, null, null);
+                if (mObservation.time_observed_at_changed()) DraftUpload.clear(mApp, mObservation.uuid);
             } catch (NullPointerException e) {
                 Logger.tag(TAG).error("failed to save observation:" + e);
             }

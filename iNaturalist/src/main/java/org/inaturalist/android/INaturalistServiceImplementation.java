@@ -157,6 +157,7 @@ public class INaturalistServiceImplementation {
     public void onHandleIntentWorker(final Intent intent) {
         boolean cancelSyncRequested = false;
         boolean syncFailed = false;
+        UploadBatch batch = new UploadBatch();
         boolean dontStopSync = false;
         mPreferences = mContext.getSharedPreferences("iNaturalistPreferences", Context.MODE_PRIVATE);
         mLogin = mPreferences.getString("username", null);
@@ -1513,7 +1514,8 @@ public class INaturalistServiceImplementation {
 
                     mIsSyncing = true;
                     mApp.setIsSyncing(mIsSyncing);
-                    syncObservations(idsToSync);
+                    syncObservations(idsToSync, batch);
+                    if (batch.failed()) throw new SyncFailedException();
 
                     // Update last sync time
                     long lastSync = System.currentTimeMillis();
@@ -1557,6 +1559,7 @@ public class INaturalistServiceImplementation {
                 Intent reply = new Intent(ACTION_SYNC_COMPLETE);
                 reply.putExtra(SYNC_CANCELED, cancelSyncRequested);
                 reply.putExtra(SYNC_FAILED, syncFailed);
+                reply.putExtra(SYNC_UPLOADED, batch.completedUpload() && !syncFailed && !cancelSyncRequested);
                 reply.putExtra(FIRST_SYNC, action.equals(ACTION_FIRST_SYNC));
                 reply.putExtra(SYNC_ERRORS, mResponseErrors != null ? mResponseErrors.toString() : null);
                 LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
@@ -1771,7 +1774,7 @@ public class INaturalistServiceImplementation {
 
     }
 
-    private void syncObservations(long[] idsToSync) throws AuthenticationException, CancelSyncException, SyncFailedException {
+    private void syncObservations(long[] idsToSync, UploadBatch batch) throws AuthenticationException, CancelSyncException, SyncFailedException {
         try {
             Logger.tag(TAG).debug("syncObservations: enter");
 
@@ -1972,6 +1975,10 @@ public class INaturalistServiceImplementation {
         c.moveToFirst();
 
         while (!c.isAfterLast()) {
+            if (DraftUpload.held(mApp, c)) {
+                c.moveToNext();
+                continue;
+            }
             int totalObs = c.getCount();
             mApp.notify(mContext.getString(R.string.syncing_observations),
                     mContext.getResources().getQuantityString(
@@ -1986,7 +1993,7 @@ public class INaturalistServiceImplementation {
 
             // Make sure observation is not currently being edited by user (split-observation bug)
             if (mApp.isObservationCurrentlyBeingEdited(observation._id)) {
-                Logger.tag(TAG).error("syncObservations: Observation " + observation._id + " is currently being edited - not syncing it");
+                c.moveToNext();
                 continue;
             }
 
@@ -2014,9 +2021,10 @@ public class INaturalistServiceImplementation {
 
                 syncObservationFields(observation);
                 postProjectObservations(observation);
+                batch.uploadedItem();
                 Logger.tag(TAG).debug("syncObservations: Finished delete photos, obs fields and project obs - " + observation._id);
             } catch (SyncFailedException exc) {
-                Logger.tag(TAG).error("Sync Failed for observation");
+                batch.failedItem();
             }
 
             c.moveToNext();
@@ -3471,7 +3479,7 @@ public class INaturalistServiceImplementation {
             if (response == null) {
                 Logger.tag(TAG).debug("postObservation: Error for " + observation.id + ":" + observation._id + ":" + mLastStatusCode);
                 // Some sort of error
-                if ((mLastStatusCode >= 400) && (mLastStatusCode < 500)) {
+                if (mLastStatusCode == 404) {
                     // Observation doesn't exist anymore (deleted remotely, and due to network
                     // issues we didn't get any notification of this) - so delete the observation
                     // locally.
@@ -6727,7 +6735,8 @@ public class INaturalistServiceImplementation {
             if ((json.has("error") && !json.isNull("error")) || ((mLastStatusCode >= 400) && (mLastStatusCode < 500))) {
                 // Error
                 Logger.tag(TAG).debug("handleObservationResponse - error response (probably validation error)");
-                JSONObject original = json.optJSONObject("error").optJSONObject("original");
+                JSONObject problem = json.optJSONObject("error");
+                JSONObject original = problem == null ? null : problem.optJSONObject("original");
                 if ((original != null) && (original.has("error")) && (!original.isNull("error"))) {
                     JSONArray errors = new JSONArray();
                     errors.put(original.optString("error").trim());
@@ -6741,6 +6750,7 @@ public class INaturalistServiceImplementation {
                 return false;
             }
 
+            if (json.optInt("id", 0) <= 0) return false;
             Observation jsonObservation = new Observation(o);
             Logger.tag(TAG).debug("handleObservationResponse: jsonObservation: " + jsonObservation);
             observation.merge(jsonObservation);

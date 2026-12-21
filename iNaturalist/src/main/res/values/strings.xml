@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="review_future_time">Upload paused. Check the future observation date and time.</string>
     <string name="invalid_local_time">This local time is unavailable in the saved time zone. Choose another time.</string>
     <string name="time_zone_data">Offline time zone boundaries</string>
     <string name="time_zone_attribution" translatable="false">© OpenStreetMap contributors and timezone-boundary-builder 2026f • https://opendatacommons.org/licenses/odbl/1-0/</string>

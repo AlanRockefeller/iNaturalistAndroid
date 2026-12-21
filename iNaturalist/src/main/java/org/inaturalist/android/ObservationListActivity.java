@@ -264,14 +264,16 @@ public class ObservationListActivity extends BaseFragmentActivity implements INo
                         Logger.tag(TAG).error(e);
                     }
 
-                    // Trigger another sync if needed - in case the user added more obs in the meantime while sync was running
-                    triggerSyncIfNeeded();
+                    // Only recheck after progress. Skipped drafts must not spin an empty sync.
+                    if (intent.getBooleanExtra(INaturalistService.SYNC_UPLOADED, false)) {
+                        triggerSyncIfNeeded();
+                    }
                 }
 
                 // Decide if to show onboarding message
                 SharedPreferences prefs = getSharedPreferences("iNaturalistPreferences", MODE_PRIVATE);
                 boolean hasOnboardedSyncing = prefs.getBoolean("onboarded_syncing", false);
-                if (intent != null && !intent.getBooleanExtra(INaturalistService.FIRST_SYNC, false)) {
+                if (intent != null && intent.getBooleanExtra(INaturalistService.SYNC_UPLOADED, false)) {
                     mOnboardingSyncing.setVisibility(hasOnboardedSyncing || !mApp.loggedIn() ? View.GONE : View.VISIBLE);
                 }
             }
@@ -689,7 +691,12 @@ public class ObservationListActivity extends BaseFragmentActivity implements INo
                         null,
                         Observation.SYNC_ORDER);
                 if (c != null) {
-                    syncCount = c.getCount();
+                    while (c.moveToNext()) {
+                        if (!DraftUpload.held(mApp, c)) {
+                            syncCount++;
+                            break;
+                        }
+                    }
                     c.close();
                 }
 
