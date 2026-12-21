@@ -10,8 +10,21 @@ and canceling ID confirmation seven times. No identifications were posted during
 
 - [Crash report, reproduction steps and measurements](docs/explore-identifications.md)
 - [Build and install iNat ID Test alongside Classic](docs/test-build.md)
-- [Review just the pager fix](https://github.com/AlanRockefeller/iNaturalistAndroid/commit/464f71ab)
-  on the `fix/explore-pager-state` branch. The other changes on `main` are independent.
+
+## Source code changes
+
+This fork is based on official iNaturalist commit
+[952fd84](https://github.com/inaturalist/iNaturalistAndroid/commit/952fd84b6cdfe59c1b0a7ffae9d6cdba24ef78e7).
+The comparisons below are pinned to that commit, so they stay accurate as the official app changes.
+
+- [Explore crash fix only](https://github.com/inaturalist/iNaturalistAndroid/compare/952fd84b6cdfe59c1b0a7ffae9d6cdba24ef78e7...AlanRockefeller:iNaturalistAndroid:24276434) — 2 commits, 6 files.
+  This is the part suitable for an upstream pull request:
+  - [464f71a](https://github.com/AlanRockefeller/iNaturalistAndroid/commit/464f71ab) Prevent Add ID crashes after swiping through many observations
+  - [2427643](https://github.com/AlanRockefeller/iNaturalistAndroid/commit/24276434) Release discarded photos and route ID results to the initiating observation
+- [Everything else](https://github.com/AlanRockefeller/iNaturalistAndroid/compare/24276434...3533faefd6786efe4cd9550e0731c68c68455d09) — authentication (PKCE login), Google Maps, location services,
+  time zones and independent builds.
+- [All changes compared with official iNaturalist Android](https://github.com/inaturalist/iNaturalistAndroid/compare/952fd84b6cdfe59c1b0a7ffae9d6cdba24ef78e7...AlanRockefeller:iNaturalistAndroid:3533faefd6786efe4cd9550e0731c68c68455d09) as of the
+  `v1.38.8-idtest.1` release — 17 commits, 61 files.
 
 ## Download the GitHub build
 
