@@ -603,6 +603,11 @@ public class Observation implements BaseColumns, Serializable {
         return "Observation(id: " + id + ", _id: " + _id + ", uuid: " + uuid + ", _synced_at: " + _synced_at + ", _updated_at: " + _updated_at + ", is_deleted: " + is_deleted + ", photos: " + photos + ")";
     }
 
+    java.util.TimeZone captureClock() {
+        return CaptureTime.clock(observed_on_string,
+                CaptureTime.iana(time_zone, INaturalistService.TIMEZONE_ID_TO_INAT_TIMEZONE));
+    }
+
     public JSONObject toJSONObject() {
         return toJSONObject(false);
     }
@@ -623,7 +628,9 @@ public class Observation implements BaseColumns, Serializable {
         bo.put("latitude", latitude == null ? null : latitude.toString().replace(',', '.'));
         bo.put("longitude", longitude == null ? null : longitude.toString().replace(',', '.'));
         if ((latitude == null) && (longitude == null)) bo.put("location", null);
-        bo.put("observed_on", observed_on);
+        boolean isoClock = time_observed_at != null && observed_on_string != null
+                && observed_on_string.matches("[0-9]{4}-..-..T..:..:..([+-]..:..)?");
+        bo.put("observed_on", isoClock ? observed_on_string.substring(0, 10) : observed_on);
         bo.put("observed_on_string", observed_on_string);
         bo.put("time_zone", time_zone);
         bo.put("license_code", license);
@@ -646,7 +653,15 @@ public class Observation implements BaseColumns, Serializable {
         bo.put("quality_grade", quality_grade);
         bo.put("species_guess", species_guess);
         bo.put("taxon_id", taxon_id);
-        if (time_observed_at != null) bo.put("time_observed_at", DATETIME_ISO_FORMAT.format(time_observed_at));
+        if (isoClock) {
+            if (time_zone != null || CaptureTime.offset(observed_on_string) != null) {
+                SimpleDateFormat iso = (SimpleDateFormat) DATETIME_ISO_FORMAT.clone();
+                iso.setTimeZone(captureClock());
+                bo.put("time_observed_at", iso.format(time_observed_at));
+            }
+        } else if (time_observed_at != null) {
+            bo.put("time_observed_at", DATETIME_ISO_FORMAT.format(time_observed_at));
+        }
         bo.put("updated_at", updated_at);
         bo.put("user_agent", user_agent);
         bo.put("user_id", user_id);

@@ -46,7 +46,7 @@ class LocationChooserPlaceAdapter extends ArrayAdapter<INatPlace> {
 
 
         if (item.geoprivacy == null) {
-            // Results from Google API place suggestions
+            // Coordinate suggestions
             subtitle1.setText(item.subtitle);
             subtitle2.setVisibility(View.GONE);
         } else {

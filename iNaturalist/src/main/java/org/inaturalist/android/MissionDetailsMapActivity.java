@@ -219,7 +219,14 @@ public class MissionDetailsMapActivity extends AppCompatActivity {
                     // Check if we were successful in obtaining the map.
                     if (mMap != null) {
                         // The Map is verified. It is now safe to manipulate the map.
-                        mMap.setMyLocationEnabled(true);
+                        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            try {
+                                mMap.setMyLocationEnabled(true);
+                            } catch (SecurityException revoked) {
+                                // The map can still display the mission without the location dot.
+                            }
+                        }
                         mMap.getUiSettings().setZoomControlsEnabled(false);
 
                         mMap.clear();

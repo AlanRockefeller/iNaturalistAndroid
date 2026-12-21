@@ -32,7 +32,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -52,9 +51,6 @@ import com.google.android.gms.common.api.GoogleApiClient.OnConnectionFailedListe
 import com.google.android.gms.common.GooglePlayServicesUtil;
 import com.google.android.gms.common.api.GoogleApiClient;
 import com.google.android.gms.location.LocationServices;
-import com.google.maps.GeoApiContext;
-import com.google.maps.TimeZoneApi;
-import com.google.maps.model.LatLng;
 import com.squareup.picasso.Picasso;
 import com.squareup.picasso.Target;
 import org.inaturalist.android.DataBuilderExtensionKt.*;
@@ -410,6 +406,7 @@ public class INaturalistService extends IntentService {
     public static final String REGISTER_USER_STATUS = "status";
     public static final String REGISTER_EMAIL_VERIFICATION_REQUIRED = "email_verification_required";
     public static final String SYNC_CANCELED = "sync_canceled";
+    public static final String SYNC_UPLOADED = "sync_uploaded";
     public static final String SYNC_FAILED = "sync_failed";
     public static final String FIRST_SYNC = "first_sync";
 

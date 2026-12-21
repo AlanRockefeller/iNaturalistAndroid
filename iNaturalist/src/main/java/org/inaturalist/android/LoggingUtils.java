@@ -48,6 +48,11 @@ public class LoggingUtils {
 
 
     public static void initializeLogger(Context context) {
+        // Classic trace messages can contain complete requests and observation data.
+        if (BuildConfig.USE_PKCE) {
+            Configuration.set("level", "off");
+            return;
+        }
         // Configure the logger
 
         // First writer - just writes to LogCat

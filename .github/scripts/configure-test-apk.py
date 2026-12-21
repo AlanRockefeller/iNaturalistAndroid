@@ -1,12 +1,17 @@
 """Generate ignored, CI-only resources for the public PKCE client."""
+import os
+import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 app = Path("iNaturalist")
+key = os.environ.get("GOOGLE_MAPS_ANDROID_API_KEY", "")
+if key and not re.fullmatch(r"AIza[A-Za-z0-9_-]{35}", key):
+    raise SystemExit("Invalid Android Maps key format")
 values = {
     "oauth_client_id": "ezbtYRgu46fMP_pdYfgYhFOIdAKhrqqjLnUs2O_nfes",
     "oauth_client_secret": "",
-    "gmaps2_api_key": "disabled",  # Maps fragments require nonempty manifest metadata.
+    "gmaps2_api_key": key or "disabled",  # Maps fragments require nonempty manifest metadata.
     "jwt_anonymous_api_secret": "",
     "facebook_app_id": "",
     "facebook_client_token": "",

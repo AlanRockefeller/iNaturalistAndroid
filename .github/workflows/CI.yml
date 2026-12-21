@@ -6,7 +6,27 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 jobs:
+  keyless:
+    if: github.repository == 'AlanRockefeller/iNaturalistAndroid'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile and test PKCE without repository secrets
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "build-tools;35.0.0" >/dev/null
+          python3 .github/scripts/configure-test-apk.py
+          ./gradlew --no-daemon -PusePkce :iNaturalist:testDebugUnitTest :iNaturalist:assembleDebug :iNaturalist:assembleDebugAndroidTest
+          python3 .github/scripts/check-apk.py iNaturalist/build/outputs/apk/debug/iNaturalist-debug.apk
+
   test:
+    if: github.repository != 'AlanRockefeller/iNaturalistAndroid'
     name: Instrumented Tests, SDK ${{ matrix.api-level }}
     runs-on: macos-13
     strategy:

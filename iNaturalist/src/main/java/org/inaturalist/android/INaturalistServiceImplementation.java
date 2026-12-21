@@ -42,9 +42,6 @@ import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GooglePlayServicesUtil;
 import com.google.android.gms.common.api.GoogleApiClient;
 import com.google.android.gms.location.LocationServices;
-import com.google.maps.GeoApiContext;
-import com.google.maps.TimeZoneApi;
-import com.google.maps.model.LatLng;
 import com.squareup.picasso.Picasso;
 import com.squareup.picasso.Target;
 
@@ -86,7 +83,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import io.jsonwebtoken.Jwts;
@@ -161,6 +157,7 @@ public class INaturalistServiceImplementation {
     public void onHandleIntentWorker(final Intent intent) {
         boolean cancelSyncRequested = false;
         boolean syncFailed = false;
+        UploadBatch batch = new UploadBatch();
         boolean dontStopSync = false;
         mPreferences = mContext.getSharedPreferences("iNaturalistPreferences", Context.MODE_PRIVATE);
         mLogin = mPreferences.getString("username", null);
@@ -239,26 +236,8 @@ public class INaturalistServiceImplementation {
                     BetterCursor bc = new BetterCursor(c);
                     int lastId = bc.getInteger(Observation.ID);
                     mPreferences.edit().putInt("last_downloaded_id", lastId).commit();
-                } else {
-                    // No observations - probably a new user
-
-                    // Update the user's timezone (in case we registered via FB/G+)
-                    getTimezoneByCurrentLocation(new IOnTimezone() {
-                        @Override
-                        public void onTimezone(String timezoneName) {
-                            Logger.tag(TAG).debug("Detected Timezone: " + timezoneName);
-
-                            if (timezoneName != null) {
-                                try {
-                                    updateUserTimezone(timezoneName);
-                                } catch (AuthenticationException e) {
-                                    Logger.tag(TAG).error(e);
-                                }
-                            }
-                        }
-                    });
-
                 }
+                // An empty local library does not imply a new account. Keep its chosen zone.
                 c.close();
                 if (success) {
                     long lastSync = System.currentTimeMillis();
@@ -680,6 +659,7 @@ public class INaturalistServiceImplementation {
                 BetterJSONObject results = searchAutoComplete("places", query, page);
 
                 Intent reply = new Intent(SEARCH_PLACES_RESULT);
+                reply.putExtra(QUERY, query);
                 mApp.setServiceResult(SEARCH_PLACES_RESULT, results);
                 reply.putExtra(IS_SHARED_ON_APP, true);
                 LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
@@ -1534,7 +1514,8 @@ public class INaturalistServiceImplementation {
 
                     mIsSyncing = true;
                     mApp.setIsSyncing(mIsSyncing);
-                    syncObservations(idsToSync);
+                    syncObservations(idsToSync, batch);
+                    if (batch.failed()) throw new SyncFailedException();
 
                     // Update last sync time
                     long lastSync = System.currentTimeMillis();
@@ -1578,6 +1559,7 @@ public class INaturalistServiceImplementation {
                 Intent reply = new Intent(ACTION_SYNC_COMPLETE);
                 reply.putExtra(SYNC_CANCELED, cancelSyncRequested);
                 reply.putExtra(SYNC_FAILED, syncFailed);
+                reply.putExtra(SYNC_UPLOADED, batch.completedUpload() && !syncFailed && !cancelSyncRequested);
                 reply.putExtra(FIRST_SYNC, action.equals(ACTION_FIRST_SYNC));
                 reply.putExtra(SYNC_ERRORS, mResponseErrors != null ? mResponseErrors.toString() : null);
                 LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
@@ -1792,7 +1774,7 @@ public class INaturalistServiceImplementation {
 
     }
 
-    private void syncObservations(long[] idsToSync) throws AuthenticationException, CancelSyncException, SyncFailedException {
+    private void syncObservations(long[] idsToSync, UploadBatch batch) throws AuthenticationException, CancelSyncException, SyncFailedException {
         try {
             Logger.tag(TAG).debug("syncObservations: enter");
 
@@ -1993,6 +1975,10 @@ public class INaturalistServiceImplementation {
         c.moveToFirst();
 
         while (!c.isAfterLast()) {
+            if (DraftUpload.held(mApp, c)) {
+                c.moveToNext();
+                continue;
+            }
             int totalObs = c.getCount();
             mApp.notify(mContext.getString(R.string.syncing_observations),
                     mContext.getResources().getQuantityString(
@@ -2007,7 +1993,7 @@ public class INaturalistServiceImplementation {
 
             // Make sure observation is not currently being edited by user (split-observation bug)
             if (mApp.isObservationCurrentlyBeingEdited(observation._id)) {
-                Logger.tag(TAG).error("syncObservations: Observation " + observation._id + " is currently being edited - not syncing it");
+                c.moveToNext();
                 continue;
             }
 
@@ -2035,9 +2021,10 @@ public class INaturalistServiceImplementation {
 
                 syncObservationFields(observation);
                 postProjectObservations(observation);
+                batch.uploadedItem();
                 Logger.tag(TAG).debug("syncObservations: Finished delete photos, obs fields and project obs - " + observation._id);
             } catch (SyncFailedException exc) {
-                Logger.tag(TAG).error("Sync Failed for observation");
+                batch.failedItem();
             }
 
             c.moveToNext();
@@ -3318,29 +3305,6 @@ public class INaturalistServiceImplementation {
     }
 
     // Updates a user's inat network settings
-    private JSONObject updateUserTimezone(String timezone) throws AuthenticationException {
-        ArrayList<Pair<String, String>> params = new ArrayList<Pair<String, String>>();
-        params.add(new Pair("user[time_zone]", timezone));
-
-        try {
-            JSONObject paramsJson = new JSONObject();
-            JSONObject userJson = new JSONObject();
-            userJson.put("time_zone", timezone);
-            paramsJson.put("user", userJson);
-            JSONArray array = put(API_HOST + "/users/" + mLogin, paramsJson);
-            if ((mResponseErrors != null) || (array == null)) {
-                // Couldn't update user
-                return null;
-            } else {
-                return array.optJSONObject(0);
-            }
-        } catch (JSONException e) {
-            Logger.tag(TAG).error(e);
-            return null;
-        }
-    }
-
-    // Updates a user's inat network settings
     private JSONObject updateUserNetwork(int siteId) throws AuthenticationException {
         ArrayList<Pair<String, String>> params = new ArrayList<>();
         params.add(new Pair("user[site_id]", String.valueOf(siteId)));
@@ -3413,10 +3377,6 @@ public class INaturalistServiceImplementation {
     }
 
     private void getTimezoneByCurrentLocation(IOnTimezone cb) {
-        if ("disabled".equals(mContext.getString(R.string.gmaps2_api_key))) {
-            cb.onTimezone(null);
-            return;
-        }
         getLocation(new IOnLocation() {
             @Override
             public void onLocation(Location location) {
@@ -3426,38 +3386,8 @@ public class INaturalistServiceImplementation {
                     return;
                 }
 
-                // Convert coordinates to timezone
-                GeoApiContext context = new GeoApiContext.Builder()
-                        .apiKey(mContext.getString(R.string.gmaps2_api_key))
-                        .build();
-
-                LatLng currentLocation = new LatLng(location.getLatitude(), location.getLongitude());
-                String zoneIdName = null;
-
-                try {
-                    TimeZone zone = TimeZoneApi.getTimeZone(context, currentLocation).await();
-                    zoneIdName = zone.getID();
-                } catch (NoClassDefFoundError exc) {
-                    // Not working on older Androids
-                    Logger.tag(TAG).error(exc);
-                    cb.onTimezone(null);
-                    return;
-                } catch (Exception exc) {
-                    // Couldn't convert coordinates to timezone
-                    Logger.tag(TAG).error(exc);
-                    cb.onTimezone(null);
-                    return;
-                }
-
-                // Next, convert from standard zone name into iNaturalist-API-accepted name
-                if (!TIMEZONE_ID_TO_INAT_TIMEZONE.containsKey(zoneIdName)) {
-                    // Timezone is unsupported by iNaturalist
-                    cb.onTimezone(null);
-                    return;
-                }
-
-                String zoneName = TIMEZONE_ID_TO_INAT_TIMEZONE.get(zoneIdName);
-                cb.onTimezone(zoneName);
+                String id = OfflineZones.lookup(mContext, location.getLatitude(), location.getLongitude());
+                cb.onTimezone(TIMEZONE_ID_TO_INAT_TIMEZONE.get(id));
             }
         });
     }
@@ -3549,7 +3479,7 @@ public class INaturalistServiceImplementation {
             if (response == null) {
                 Logger.tag(TAG).debug("postObservation: Error for " + observation.id + ":" + observation._id + ":" + mLastStatusCode);
                 // Some sort of error
-                if ((mLastStatusCode >= 400) && (mLastStatusCode < 500)) {
+                if (mLastStatusCode == 404) {
                     // Observation doesn't exist anymore (deleted remotely, and due to network
                     // issues we didn't get any notification of this) - so delete the observation
                     // locally.
@@ -6761,17 +6691,10 @@ public class INaturalistServiceImplementation {
                 obs.put("site_id", mApp.getStringResourceByName("inat_site_id_" + inatNetwork));
             }
 
-            if (obs.has("longitude") && !obs.isNull("longitude")) {
-                if (obs.getString("longitude").equals("0.0")) {
-                    // Handle edge cases where long/lat was saved as 0.0 - just don't send a location
-                    obs.remove("longitude");
-                }
-            }
-            if (obs.has("latitude") && !obs.isNull("latitude")) {
-                if (obs.getString("latitude").equals("0.0")) {
-                    // Handle edge cases where long/lat was saved as 0.0 - just don't send a location
-                    obs.remove("latitude");
-                }
+            // Zero latitude or longitude alone is valid on the equator or prime meridian.
+            if (obs.optDouble("longitude") == 0 && obs.optDouble("latitude") == 0) {
+                obs.remove("longitude");
+                obs.remove("latitude");
             }
             if (!isPOST) {
                 // It's an observation update (PUT request) - instead of null values for location/place_guess - write empty strings
@@ -6812,7 +6735,8 @@ public class INaturalistServiceImplementation {
             if ((json.has("error") && !json.isNull("error")) || ((mLastStatusCode >= 400) && (mLastStatusCode < 500))) {
                 // Error
                 Logger.tag(TAG).debug("handleObservationResponse - error response (probably validation error)");
-                JSONObject original = json.optJSONObject("error").optJSONObject("original");
+                JSONObject problem = json.optJSONObject("error");
+                JSONObject original = problem == null ? null : problem.optJSONObject("original");
                 if ((original != null) && (original.has("error")) && (!original.isNull("error"))) {
                     JSONArray errors = new JSONArray();
                     errors.put(original.optString("error").trim());
@@ -6826,6 +6750,7 @@ public class INaturalistServiceImplementation {
                 return false;
             }
 
+            if (json.optInt("id", 0) <= 0) return false;
             Observation jsonObservation = new Observation(o);
             Logger.tag(TAG).debug("handleObservationResponse: jsonObservation: " + jsonObservation);
             observation.merge(jsonObservation);

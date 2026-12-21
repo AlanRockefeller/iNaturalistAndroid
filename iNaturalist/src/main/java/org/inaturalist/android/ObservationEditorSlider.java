@@ -7,6 +7,7 @@ import android.database.Cursor;
 import android.os.Bundle;
 import android.os.Handler;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
@@ -39,6 +40,13 @@ public class ObservationEditorSlider extends AppCompatActivity {
         mPagerAdapter = new ScreenSlidePagerAdapter(getSupportFragmentManager());
         mPager.setAdapter(mPagerAdapter);
         mPager.setCurrentItem(mLastPosition);
+        // Predictive Back can finish the activity without calling Activity.onBackPressed.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                Fragment current = mFragmentsByPositions.get(mPager.getCurrentItem());
+                if (current instanceof ObservationEditor) ((ObservationEditor) current).onBack();
+            }
+        });
 
         mApp = (INaturalistApp) getApplicationContext();
 
@@ -65,16 +73,6 @@ public class ObservationEditorSlider extends AppCompatActivity {
             }
         });
     }
-
-    @Override
-    public void onBackPressed() {
-        int position = mPager.getCurrentItem();
-        Fragment fragment = mFragmentsByPositions.get(position);
-        if (fragment != null) {
-            ((ObservationEditor)fragment).onBack();
-        }
-    }
-
 
     private class ScreenSlidePagerAdapter extends FragmentStatePagerAdapter {
         private Cursor mCursor = null;
@@ -114,6 +112,14 @@ public class ObservationEditorSlider extends AppCompatActivity {
         }
 
         @Override
+        public Object instantiateItem(android.view.ViewGroup container, int position) {
+            Fragment page = (Fragment) super.instantiateItem(container, position);
+            // getItem isn't called for fragments restored after activity recreation.
+            mFragmentsByPositions.put(position, page);
+            return page;
+        }
+
+        @Override
         public Fragment getItem(int position) {
             Fragment fragment = new ObservationEditor();
 
@@ -130,7 +136,7 @@ public class ObservationEditorSlider extends AppCompatActivity {
             Logger.tag(TAG).error("getItem: " + position + ": " + args.getString(ObservationEditor.OBS_URI));
             fragment.setArguments(args);
 
-            mFragmentsByPositions.put(position, fragment);
+
             return fragment;
         }
 

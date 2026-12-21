@@ -313,6 +313,7 @@ public class PlaceSearchActivity extends AppCompatActivity {
 
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (!java.util.Objects.equals(mLastSearch, intent.getStringExtra(INaturalistService.QUERY))) return;
             Bundle extras = intent.getExtras();
 
             mIsSearching = false;

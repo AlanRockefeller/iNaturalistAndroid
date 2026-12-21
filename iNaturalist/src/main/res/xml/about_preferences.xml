@@ -39,4 +39,9 @@
         android:summary="1.2.3 (456)"
         android:title="@string/version" />
 
+    <Preference
+        android:selectable="false"
+        android:title="@string/time_zone_data"
+        android:summary="@string/time_zone_attribution" />
+
 </androidx.preference.PreferenceScreen>
