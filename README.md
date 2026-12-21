@@ -20,8 +20,21 @@ select a successful run on `main`, and download the APK under **Artifacts** whil
 to GitHub. The filename includes the first 12 characters of the source commit. The run
 summary lists the APK's SHA-256. Artifacts expire after 30 days.
 
-GitHub builds use a dedicated signing certificate and **no Google API keys**. Use the Explore
-grid. Google base maps, Places autocomplete and Google time zone lookup are unavailable.
+GitHub builds keep the dedicated signing certificate. Trusted main builds can use a
+package- and certificate-restricted **Maps SDK for Android** key. Without it the grid,
+coordinate entry and offline time zones still work, but base tiles require authorization.
+Explore uses iNaturalist boundaries. The observation editor combines Android Geocoder
+and iNaturalist area centers. Refine the point and accuracy before saving.
+
+Photo imports use explicit EXIF offsets or an offline geographic lookup with Android’s
+date-specific zone rules. Check uncertain clocks near borders or when GPS is absent.
+Android Geocoder may send exact coordinates to the system provider, including private
+locations. Read the [build, privacy and field test notes](docs/test-build.md).
+
+Time zone boundaries © OpenStreetMap contributors and timezone-boundary-builder,
+[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The derived database is
+[available separately](iNaturalist/src/main/assets/zones.tzb).
+
 The official app can stay installed. A locally signed copy of iNat ID Test uses a different
 certificate, so Android cannot update it in place with a GitHub build. Protect unsynced
 observations before changing installations.
