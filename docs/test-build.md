@@ -4,6 +4,26 @@ Use the `main` branch of [this fork](https://github.com/AlanRockefeller/iNatural
 The isolated pager branch uses upstream packaging. The fork's test build needs the
 `-PusePkce` flag. Omitting it selects the original package name and legacy sign-in.
 
+## Automated builds
+
+The [APK workflow](../.github/workflows/test-apk.yml) runs on pushes to this fork’s
+`main` branch and can be dispatched manually on that branch. It compiles a public PKCE
+client with [keyless configuration](../.github/scripts/configure-test-apk.py), scans the
+APK for Google API keys, and checks its signature, package name and debug flag.
+Only the signing step receives the two repository signing secrets.
+
+To compile the same source locally in a clean checkout, run these commands instead
+of the local configuration instructions below. Gradle uses your local debug certificate.
+
+```sh
+python3 .github/scripts/configure-test-apk.py
+./gradlew -PusePkce :iNaturalist:assembleDebug
+```
+
+Compare the downloaded file’s SHA-256 with the run summary and check its signer using
+`apksigner verify --print-certs path/to/file.apk`. The GitHub signing certificate SHA-256 is
+`0AB9A0BFB88FC2AC7779B009E0BA478B8A42E91A644EED95DC2AD59DF174B57B`.
+
 ## Local setup
 
 The build was checked using JDK 21, Android SDK 36 and the included Gradle wrapper.

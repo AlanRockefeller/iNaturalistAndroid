@@ -13,6 +13,19 @@ and canceling ID confirmation seven times. No identifications were posted during
 - [Review just the pager fix](https://github.com/AlanRockefeller/iNaturalistAndroid/commit/464f71ab)
   on the `fix/explore-pager-state` branch. The other changes on `main` are independent.
 
+## Download the GitHub build
+
+Open [Build iNat ID Test APK](https://github.com/AlanRockefeller/iNaturalistAndroid/actions/workflows/test-apk.yml),
+select a successful run on `main`, and download the APK under **Artifacts** while signed in
+to GitHub. The filename includes the first 12 characters of the source commit. The run
+summary lists the APK's SHA-256. Artifacts expire after 30 days.
+
+GitHub builds use a dedicated signing certificate and **no Google API keys**. Use the Explore
+grid. Google base maps, Places autocomplete and Google time zone lookup are unavailable.
+The official app can stay installed. A locally signed copy of iNat ID Test uses a different
+certificate, so Android cannot update it in place with a GitHub build. Protect unsynced
+observations before changing installations.
+
 ## Testing the app
 
 Install the **PKCE** build identified by `org.inaturalist.android.idtest`. Open **iNat ID Test**
