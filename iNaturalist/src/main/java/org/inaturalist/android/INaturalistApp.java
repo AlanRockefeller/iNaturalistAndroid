@@ -324,7 +324,7 @@ public class INaturalistApp extends MultiDexApplication implements OnMapsSdkInit
         applyLocaleSettings();
 
         if (!Places.isInitialized()) {
-            Places.initialize(this, getString(R.string.gmaps2_api_key));
+            Places.initializeWithNewPlacesApiEnabled(this, getString(R.string.gmaps2_api_key));
         }
 
         // Create the root offline guides directory, if needed
