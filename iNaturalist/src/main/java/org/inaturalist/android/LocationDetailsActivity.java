@@ -231,7 +231,11 @@ public class LocationDetailsActivity extends AppCompatActivity implements Locati
                     if (mMap != null) {
                         // The Map is verified. It is now safe to manipulate the map.
                         if (mApp.isLocationPermissionGranted()) {
-                            mMap.setMyLocationEnabled(true);
+                            try {
+                                mMap.setMyLocationEnabled(true);
+                            } catch (SecurityException revoked) {
+                                // Permission can change while the map initializes.
+                            }
                         }
                         mMap.getUiSettings().setZoomControlsEnabled(false);
 

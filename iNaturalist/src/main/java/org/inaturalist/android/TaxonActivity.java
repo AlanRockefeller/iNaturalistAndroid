@@ -696,7 +696,6 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
             public void onMapReady(GoogleMap googleMap) {
                 mMap = googleMap;
 
-                mMap.setMyLocationEnabled(false);
                 mMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
                 mMap.getUiSettings().setAllGesturesEnabled(false);
                 mMap.getUiSettings().setZoomControlsEnabled(false);

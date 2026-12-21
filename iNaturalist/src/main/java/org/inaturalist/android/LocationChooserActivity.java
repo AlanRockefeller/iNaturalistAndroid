@@ -1,10 +1,8 @@
 package org.inaturalist.android;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 
 import org.tinylog.Logger;
 
@@ -18,7 +16,6 @@ import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Point;
-import android.location.Address;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -36,7 +33,6 @@ import androidx.core.content.PermissionChecker;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.DisplayMetrics;
-import android.util.Log;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -68,7 +64,6 @@ import com.google.android.gms.maps.model.LatLngBounds;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.Marker;
 import com.google.android.gms.maps.model.MarkerOptions;
-import com.google.android.gms.maps.model.VisibleRegion;
 import com.livefront.bridge.Bridge;
 
 public class LocationChooserActivity extends AppCompatActivity implements LocationListener {
@@ -160,7 +155,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
             mGeoprivacySpinner.setSelection(names.indexOf(geoPrivacyValue));
         }
 
-        if ((mLongitude != 0) && (mLatitude != 0) && (savedInstanceState == null)) {
+        if ((mLongitude != 0 || mLatitude != 0) && savedInstanceState == null) {
         	mZoomToLocation = true;
         }
         
@@ -318,6 +313,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
     private void refreshPlaceQuery() {
         String query = mLocationSearch.getText().toString().trim();
         forward.cancel();
+        mLocationSearch.setError(null);
         mLocationList.setAdapter(null);
         mLoadingSearch.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
         if (query.isEmpty()) return;
@@ -350,8 +346,9 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
         mLongitude = place.longitude;
         mLatitude = place.latitude;
         mAccuracy = place.accuracy;
-        mPlaceGuess = place.title;
+        mPlaceGuess = place.accuracy == 0 ? null : place.title;
         hideLocationSearch();
+        if (place.accuracy == 0) guessLocation();
         refreshActionBar();
         zoomToLocation();
     }
@@ -476,8 +473,9 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
             // Make enough room for the accuracy circle
             LatLngBounds.Builder builder = new LatLngBounds.Builder();
             LatLng center = new LatLng(mLatitude, mLongitude);
-            LatLng rightPoint = computeOffset(center, mAccuracy != null ? mAccuracy : 0, 90);
-            LatLng leftPoint = computeOffset(center, mAccuracy != null ? mAccuracy : 0, 270);
+            double viewRadius = mAccuracy == null || mAccuracy == 0 ? 100 : Math.min(mAccuracy, 9000000);
+            LatLng rightPoint = computeOffset(center, viewRadius, 90);
+            LatLng leftPoint = computeOffset(center, viewRadius, 270);
             builder.include(center);
             builder.include(leftPoint);
             builder.include(rightPoint);
@@ -487,6 +485,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
             GoogleMap.CancelableCallback callback = new GoogleMap.CancelableCallback() {
                 @Override
                 public void onFinish() {
+                    mNoMapRefresh = false;
                     if (mOriginalZoom == null) {
                         mOriginalZoom = mMap.getCameraPosition().zoom;
                     }
@@ -494,7 +493,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
 
                 @Override
                 public void onCancel() {
-
+                    mNoMapRefresh = false;
                 }
             };
 
@@ -623,7 +622,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
 
                 updateLocationBasedOnMap();
 
-                if ((mLatitude == 0) || (mLongitude == 0)) {
+                if ((mLatitude == 0) && (mLongitude == 0)) {
                     // Don't allow 0/0 coordinates
                     return true;
                 }
@@ -767,6 +766,12 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
 
                         zoomToLocation();
 
+                        mMap.setOnCameraMoveStartedListener(reason -> {
+                            if (reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
+                                mNoMapRefresh = false;
+                                mLocationSetByPinnedLocation = false;
+                            }
+                        });
                         mMap.setOnCameraMoveListener(new GoogleMap.OnCameraMoveListener() {
                             @Override
                             public void onCameraMove() {
@@ -786,7 +791,6 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
                                     }, 500);
                                 }
 
-                                mNoMapRefresh = false;
                             }
                         });
 
@@ -881,6 +885,7 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         mApp.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
@@ -948,6 +953,8 @@ public class LocationChooserActivity extends AppCompatActivity implements Locati
             return;
         }
 
+        mNoMapRefresh = false;
+        mLocationSetByPinnedLocation = false;
         mCurrentLocation = location;
 
         // Calculate zoom level based on accuracy

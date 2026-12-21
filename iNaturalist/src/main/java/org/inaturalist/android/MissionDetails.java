@@ -185,7 +185,6 @@ public class MissionDetails extends AppCompatActivity implements AppBarLayout.On
             public void onMapReady(GoogleMap googleMap) {
                 mMissionMap = googleMap;
 
-                mMissionMap.setMyLocationEnabled(false);
                 mMissionMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
                 mMissionMap.getUiSettings().setAllGesturesEnabled(false);
                 mMissionMap.getUiSettings().setZoomControlsEnabled(false);

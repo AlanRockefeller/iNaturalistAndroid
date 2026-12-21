@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="time_zone_data">Offline time zone boundaries</string>
+    <string name="time_zone_attribution" translatable="false">© OpenStreetMap contributors and timezone-boundary-builder 2026f • https://opendatacommons.org/licenses/odbl/1-0/</string>
     <string name="area_center">iNaturalist area center • refine on map</string>
     <string name="identification_unconfirmed">Could not confirm your identification. Check the observation before trying again.</string>
     <string name="email_address">Email Address</string>

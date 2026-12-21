@@ -33,11 +33,10 @@ final class PlaceLookup {
     private final LruCache<String, List<INatPlace>> cache = new LruCache<>(16);
     private final List<Future<?>> jobs = new ArrayList<>();
     private Call call;
-    private int generation;
-    private int pending;
+    private SuggestionBatch<INatPlace> active;
 
     void cancel() {
-        generation++;
+        if (active != null) active.cancel();
         main.removeCallbacksAndMessages(null);
         if (call != null) call.cancel();
         call = null;
@@ -77,7 +76,6 @@ final class PlaceLookup {
     }
 
     private void start(Context context, String query, Double lat, Double lon, Result result) {
-        int ticket = generation;
         Locale locale = Locale.getDefault();
         String key = locale + (query == null ? ":r:" + lat + "," + lon : ":q:" + query);
         List<INatPlace> cached = cache.get(key);
@@ -85,20 +83,20 @@ final class PlaceLookup {
             result.show(cached, true);
             return;
         }
-        List<INatPlace> combined = new ArrayList<>();
-        pending = query == null ? 1 : 2;
+        SuggestionBatch<INatPlace> batch = new SuggestionBatch<>(query == null ? 1 : 2);
+        active = batch;
         main.postDelayed(() -> {
             cancel();
-            result.show(combined, true);
+            result.show(batch.snapshot(), true);
         }, 7500);
         Result receive = (items, unused) -> main.post(() -> {
-            if (ticket != generation) return;
-            combined.addAll(items);
-            if (--pending == 0) {
+            if (!batch.accept(items)) return;
+            List<INatPlace> combined = batch.snapshot();
+            if (batch.done()) {
                 cancel();
                 if (!combined.isEmpty()) cache.put(key, combined);
             }
-            result.show(new ArrayList<>(combined), pending == 0);
+            result.show(combined, batch.done());
         });
         jobs.add(WORKERS.submit(() -> {
             List<INatPlace> items = new ArrayList<>();
@@ -108,11 +106,12 @@ final class PlaceLookup {
                     List<Address> addresses = query == null ? geo.getFromLocation(lat, lon, 8)
                             : geo.getFromLocationName(query, 6);
                     if (addresses != null) for (Address address : addresses) {
-                        if (query == null && address.getThoroughfare() != null) continue;
                         if (query != null && !(address.hasLatitude() && address.hasLongitude())) continue;
-                        String label = address.getAddressLine(0);
+                        boolean street = query == null && address.getThoroughfare() != null;
+                        String label = street ? address.getLocality() : address.getAddressLine(0);
                         if (label == null) label = address.getLocality();
-                        if (label == null) label = address.getFeatureName();
+                        if (label == null && !street) label = address.getFeatureName();
+                        if (label == null) label = address.getAdminArea();
                         add(items, label, address.getCountryName(),
                                 query == null ? lat : address.getLatitude(),
                                 query == null ? lon : address.getLongitude(), 1000);
@@ -131,7 +130,8 @@ final class PlaceLookup {
         jobs.add(WORKERS.submit(() -> {
             List<INatPlace> items = new ArrayList<>();
             try (Response response = request.execute()) {
-                if (response.isSuccessful()) {
+                // Some iNaturalist areas have very complex polygons. Bound JSON allocation.
+                if (response.isSuccessful() && !response.body().source().request(2 * 1024 * 1024)) {
                     JSONArray results = new JSONObject(response.body().string()).getJSONArray("results");
                     for (int i = 0; i < results.length(); i++) {
                         JSONObject area = results.getJSONObject(i);
