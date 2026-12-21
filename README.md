@@ -1,8 +1,34 @@
-# iNaturalistAndroid ![https://github.com/inaturalist/iNaturalistAndroid/actions](https://github.com/inaturalist/iNaturalistAndroid/workflows/CI/badge.svg)
+# iNat ID Test for Android Classic
+
+An unofficial fork of [iNaturalist Android Classic](https://github.com/inaturalist/iNaturalistAndroid)
+for testing long identification sessions in Explore. This fork preserves the original
+[MIT license](LICENSE) and Git history. It is independent of the official React Native app.
+
+**What changed.** On a Galaxy S24 Ultra, opening Add ID on observation 46 crashed the viewer
+and returned to Explore. After the pager fix the same phone reached observation 112, opening
+and canceling ID confirmation seven times. No identifications were posted during this test.
+
+- [Crash report, reproduction steps and measurements](docs/explore-identifications.md)
+- [Build and install iNat ID Test alongside Classic](docs/test-build.md)
+- [Review just the pager fix](https://github.com/AlanRockefeller/iNaturalistAndroid/commit/464f71ab)
+  on the `fix/explore-pager-state` branch. The other changes on `main` are independent.
+
+## Testing the app
+
+Install the **PKCE** build identified by `org.inaturalist.android.idtest`. Open **iNat ID Test**
+and tap **Log In**. Verify the browser is on `www.inaturalist.org` before signing in.
+The test app uses the live iNaturalist service. Any IDs you submit are real.
+
+Please report the phone model, Android version, build commit, approximate number of
+observations viewed and IDs submitted, and what happened when you tapped Add ID.
+If a save seems to fail, check the observation on the website before retrying.
+Remove private locations, account details and credentials from reports and screenshots.
+
+## Original project
 
 iNaturalistAndroid is an Android app for [iNaturalist.org](http://www.inaturalist.org). If you'd like to contribute code, please check out [Contributing Code to iNaturalist](https://github.com/inaturalist/inaturalist/blob/master/CONTRIBUTING.md) for general guidelines. If you'd like to contribute translations, please provide them through [our Crowdin project](https://crowdin.com/project/inaturalistios) (look for the `strings.xml` file to work on the Android app).
 
-## Setup
+### Original package setup
 
 1. Make sure you have the latest [Android Studio](https://developer.android.com/studio)
 1. Download the iNaturalist source code and extract to a directory of your choosing
