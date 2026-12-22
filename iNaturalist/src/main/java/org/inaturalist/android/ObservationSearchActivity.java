@@ -42,6 +42,7 @@ public class ObservationSearchActivity extends AppCompatActivity implements Adap
     private static final String TAG = "ObervationSearchActivity";
 
     private ListAdapter mObservationsAdapter;
+    private ObservationCursorAdapter mOfflineAdapter;
 
     private ProgressBar mProgress;
     
@@ -149,7 +150,9 @@ public class ObservationSearchActivity extends AppCompatActivity implements Adap
                 if (!isNetworkAvailable() || !mApp.loggedIn()) {
                     // Offline search (no network or user not logged-in)
                     if ((mObservationsAdapter == null) || !(mObservationsAdapter instanceof ObservationCursorAdapter)) {
-                        mObservationsAdapter = new ObservationCursorAdapter(ObservationSearchActivity.this, cursor);
+                        if (mOfflineAdapter != null) mOfflineAdapter.close();
+                        mOfflineAdapter = new ObservationCursorAdapter(ObservationSearchActivity.this, cursor);
+                        mObservationsAdapter = mOfflineAdapter;
                         setListAdapter(mObservationsAdapter);
                     }
 
@@ -193,6 +196,12 @@ public class ObservationSearchActivity extends AppCompatActivity implements Adap
 
         getListView().setVisibility(View.GONE);
         getListView().setOnItemClickListener(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mOfflineAdapter != null) mOfflineAdapter.close();
+        super.onDestroy();
     }
 
     private void performOnlineSearch(final String query) {

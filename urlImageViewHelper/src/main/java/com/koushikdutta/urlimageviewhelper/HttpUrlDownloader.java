@@ -38,6 +38,9 @@ public class HttpUrlDownloader implements UrlDownloader {
                         final URL u = new URL(thisUrl);
                         urlConnection = (HttpURLConnection)u.openConnection();
                         urlConnection.setInstanceFollowRedirects(true);
+                        // Without these, a stalled download occupies a background thread forever
+                        urlConnection.setConnectTimeout(30 * 1000);
+                        urlConnection.setReadTimeout(30 * 1000);
 
                         if (mRequestPropertiesCallback != null) {
                             final ArrayList<NameValuePair> props = mRequestPropertiesCallback.getHeadersForRequest(context, url);

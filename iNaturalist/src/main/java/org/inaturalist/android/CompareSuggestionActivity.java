@@ -83,15 +83,9 @@ public class CompareSuggestionActivity extends AppCompatActivity {
     }
 
     @Override
-    protected void onStart()
-    {
-        super.onStart();
-    }
-
-    @Override
-    protected void onStop()
-    {
-        super.onStop();
+    protected void onDestroy() {
+        BaseFragmentActivity.safeUnregisterReceiver(mTaxonReceiver, this);
+        super.onDestroy();
     }
 
 
@@ -159,8 +153,7 @@ public class CompareSuggestionActivity extends AppCompatActivity {
             }
         });
 
-        refreshViews();
-
+        // onResume loads the photos
 
         if ((mTaxonSuggestions != null) && (mTaxonSuggestions.size() == 1)) {
             JSONObject taxon = mTaxonSuggestions.get(0).getJSONObject().optJSONObject("taxon");

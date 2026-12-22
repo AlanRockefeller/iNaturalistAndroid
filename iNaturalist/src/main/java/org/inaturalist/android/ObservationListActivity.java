@@ -795,9 +795,16 @@ public class ObservationListActivity extends BaseFragmentActivity implements INo
         safeUnregisterReceiver(mSyncCompleteReceiver);
         safeUnregisterReceiver(mConnectivityListener);
         safeUnregisterReceiver(mRefreshUserDetailsReceiver);
-        safeUnregisterReceiver(mRefreshUserDetailsReceiver);
 
         mSyncRequested = false;
+    }
+
+    @Override
+    protected void onDestroy() {
+        safeUnregisterReceiver(mResendConfirmationReceiver);
+        if (mObservationListAdapter != null) mObservationListAdapter.close();
+        if (mObservationGridAdapter != null) mObservationGridAdapter.close();
+        super.onDestroy();
     }
 
     private void saveGridState() {
@@ -868,10 +875,13 @@ public class ObservationListActivity extends BaseFragmentActivity implements INo
         filter6.addAction(INaturalistService.REFRESH_CURRENT_USER_SETTINGS_RESULT);
         safeRegisterReceiver(mRefreshUserDetailsReceiver, filter6);
 
-        mResendConfirmationReceiver = new ResendConfirmationReceiver();
-        IntentFilter filter7 = new IntentFilter();
-        filter7.addAction(INaturalistService.ACTION_RESEND_EMAIL_CONFIRMATION);
-        safeRegisterReceiver(mResendConfirmationReceiver, filter7);
+        // Stays registered until onDestroy, so its loading dialog still closes while paused
+        if (mResendConfirmationReceiver == null) {
+            mResendConfirmationReceiver = new ResendConfirmationReceiver();
+            IntentFilter filter7 = new IntentFilter();
+            filter7.addAction(INaturalistService.ACTION_RESEND_EMAIL_CONFIRMATION);
+            safeRegisterReceiver(mResendConfirmationReceiver, filter7);
+        }
 
 
         if (mLoadingObservations != null) {

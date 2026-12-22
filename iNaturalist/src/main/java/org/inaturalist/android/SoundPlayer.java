@@ -35,6 +35,7 @@ public class SoundPlayer implements MediaPlayer.OnBufferingUpdateListener, Media
     private SeekBar mSeekBar;
     private TextView mPlayerTime;
     private boolean mIsError;
+    private boolean mIsDestroyed;
 
     private int mSoundLengthMs;
 
@@ -90,11 +91,17 @@ public class SoundPlayer implements MediaPlayer.OnBufferingUpdateListener, Media
                     mMediaPlayer.setDataSource(sound.file_url);
                 }
                 mMediaPlayer.setOnPreparedListener(this);
-                mMediaPlayer.prepare();
-
-                updateProgress();
+                mMediaPlayer.setOnErrorListener((player, what, extra) -> {
+                    Logger.tag(TAG).error("Could not load sound: " + what + ", " + extra);
+                    mIsError = true;
+                    mSeekBar.setEnabled(false);
+                    mPlayerButton.setImageResource(R.drawable.play);
+                    return true;
+                });
+                // Loads over the network, so this can't wait on the UI thread. onPrepared enables the controls.
+                mMediaPlayer.prepareAsync();
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             Logger.tag(TAG).error(e);
             mIsError = true;
             mSeekBar.setEnabled(false);
@@ -105,7 +112,7 @@ public class SoundPlayer implements MediaPlayer.OnBufferingUpdateListener, Media
             @Override
             public void onClick(View view) {
                 if (mIsError) {
-                    Toast.makeText(mContext, R.string.could_not_play_sound, Toast.LENGTH_LONG);
+                    Toast.makeText(mContext, R.string.could_not_play_sound, Toast.LENGTH_LONG).show();
                     return;
                 }
                 if (mSound.isSoundCloud()) {
@@ -139,6 +146,7 @@ public class SoundPlayer implements MediaPlayer.OnBufferingUpdateListener, Media
     }
 
     public void pause() {
+        if (mIsDestroyed || mIsError) return;
         if (mMediaPlayer.isPlaying()) {
             mMediaPlayer.pause();
             mPlayerButton.setImageResource(R.drawable.play);
@@ -146,17 +154,15 @@ public class SoundPlayer implements MediaPlayer.OnBufferingUpdateListener, Media
     }
 
     public void destroy() {
-        try {
-            mMediaPlayer.stop();
-            mMediaPlayer.release();
-        } catch (IllegalStateException exc) {
-            Logger.tag(TAG).error(exc);
-        }
+        mIsDestroyed = true;
+        mHandler.removeCallbacksAndMessages(null);
+        // Allowed in any state, unlike stop()
+        mMediaPlayer.release();
     }
 
     @Override
     public void onPrepared(MediaPlayer mediaPlayer) {
-        if (mIsError) return;
+        if (mIsError || mIsDestroyed) return;
 
         mPlayerButton.setEnabled(true);
         mSeekBar.setEnabled(true);
@@ -168,6 +174,7 @@ public class SoundPlayer implements MediaPlayer.OnBufferingUpdateListener, Media
 
 
     private void updateProgress() {
+        if (mIsDestroyed) return;
         try {
             mSeekBar.setProgress(mMediaPlayer.getCurrentPosition());
 

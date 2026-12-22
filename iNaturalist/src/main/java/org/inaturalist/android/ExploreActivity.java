@@ -1578,7 +1578,7 @@ public class ExploreActivity extends BaseFragmentActivity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                OkHttpClient client = new OkHttpClient();
+                OkHttpClient client = SharedHttpClient.get();
                 Request request = new Request.Builder()
                         .url(gridUrl)
                         .build();

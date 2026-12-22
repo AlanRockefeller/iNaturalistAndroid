@@ -3960,7 +3960,7 @@ public class ObservationEditor extends Fragment {
             // Online only - need to download it and then copy
             new Thread(() -> {
                 try {
-                    OkHttpClient client = new OkHttpClient();
+                    OkHttpClient client = SharedHttpClient.get();
                     Request request = new Request.Builder()
                             .url(soundUrl)
                             .addHeader("Accept", "*/*")

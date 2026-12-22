@@ -32,6 +32,7 @@ import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -254,6 +255,7 @@ public class INaturalistApp extends MultiDexApplication implements OnMapsSdkInit
                 StateSaver.restoreInstanceState(target, state);
             }
         });
+        SavedStateCleaner.register(this);
 
         Logger.tag(TAG).debug("onCreate");
 
@@ -305,10 +307,9 @@ public class INaturalistApp extends MultiDexApplication implements OnMapsSdkInit
 
         SHORT_TIME_FORMAT = new SimpleDateFormat(DateFormat.is24HourFormat(getApplicationContext()) ? "HH:mm z" : "hh:mm a z");
 
-        // Build a custom Picasso instance that uses more memory for image cache (50% of free memory
-        // instead of the default 15%)
+        // Glide and UrlImageViewHelper keep their own image caches, so leave most of the heap free
         Picasso picasso = new Picasso.Builder(getApplicationContext())
-                .memoryCache(new LruCache((int)(Runtime.getRuntime().maxMemory() * 0.5)))
+                .memoryCache(new LruCache((int)(Runtime.getRuntime().maxMemory() * 0.15)))
                 .build();
         Picasso.setSingletonInstance(picasso);
         //Picasso.with(getApplicationContext())
@@ -384,7 +385,8 @@ public class INaturalistApp extends MultiDexApplication implements OnMapsSdkInit
     /* Used for accessing iNat service results - since passing large amounts of intent data
      * is impossible (for example, returning a huge list of projects/guides won't work via intents)
      */
-    private Map<String, Serializable> mServiceResults = new HashMap<String, Serializable>();
+    // Written by background service threads and read by the UI thread
+    private final Map<String, Serializable> mServiceResults = Collections.synchronizedMap(new HashMap<>());
 	private INotificationCallback mNotificationCallback;
 
     public void setServiceResult(String key, Serializable value) {
@@ -396,17 +398,14 @@ public class INaturalistApp extends MultiDexApplication implements OnMapsSdkInit
     }
 
 
-    private Map<String, Bundle> mServiceParams = new HashMap<>();
+    private final Map<String, Bundle> mServiceParams = Collections.synchronizedMap(new HashMap<>());
 
     public void setServiceParams(String uuid, Bundle params) {
         mServiceParams.put(uuid,  params);
     }
 
     public Bundle getServiceParams(String uuid) {
-        Bundle params = mServiceParams.get(uuid);
-        mServiceParams.remove(uuid);
-
-        return params;
+        return mServiceParams.remove(uuid);
     }
 
 

@@ -15,7 +15,6 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
 import android.text.Html;
 import android.text.method.LinkMovementMethod;
 import android.text.util.Linkify;
@@ -588,21 +587,30 @@ public class ActivityHelper {
     }
 
     /**
+     * Runs an action once the view gets a width. Only the view refers to the action, so (unlike
+     * polling with a Handler) a view that is never shown doesn't keep its closed screen in memory.
+     */
+    public static void whenLaidOut(final View view, final Runnable action) {
+        view.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if (right - left <= 0) return;
+                v.removeOnLayoutChangeListener(this);
+                v.post(action);
+            }
+        });
+    }
+
+    /**
      * Sets ListView height dynamically based on the height of the items.
      *
      * @param list to be resized
      */
     public static void resizeList(final ListView list) {
-        final Handler handler = new Handler();
         if ((list.getVisibility() == View.VISIBLE) && (list.getWidth() == 0)) {
             // UI not initialized yet - try later
-            handler.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    resizeList(list);
-                }
-            }, 100);
-
+            whenLaidOut(list, () -> resizeList(list));
             return;
         }
 

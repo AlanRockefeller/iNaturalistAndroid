@@ -21,8 +21,10 @@ import org.apache.http.NameValuePair;
 
 import java.io.*;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Hashtable;
+import java.util.Set;
 
 public final class UrlImageViewHelper {
     static void clog(String format, Object... args) {
@@ -728,7 +730,8 @@ public final class UrlImageViewHelper {
 
     private static DrawableCache mLiveCache = DrawableCache.getInstance();
     private static LruBitmapCache mDeadCache;
-    private static HashSet<Bitmap> mAllCache = new HashSet<Bitmap>();
+    // Changed by both the UI thread and the finalizer thread (see ZombieDrawable)
+    private static final Set<Bitmap> mAllCache = Collections.synchronizedSet(new HashSet<Bitmap>());
 
     private static int getHeapSize(final Context context) {
         return ((ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryClass() * 1024 * 1024;

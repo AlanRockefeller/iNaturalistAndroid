@@ -68,6 +68,12 @@ public class UserObservationAdapter extends ArrayAdapter<JSONObject> {
     }
 
     @SuppressLint("NewApi")
+    // getView never reuses rows, so have ListView detach the old ones (see CommentsIdsAdapter)
+    @Override
+    public int getItemViewType(int position) {
+        return IGNORE_ITEM_VIEW_TYPE;
+    }
+
     @Override
     public View getView(int position, View convertView, ViewGroup parent) {
         LayoutInflater inflater = (LayoutInflater) mContext.getSystemService(Context.LAYOUT_INFLATER_SERVICE);

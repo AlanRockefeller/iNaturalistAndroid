@@ -632,6 +632,7 @@ public class INaturalistServiceImplementation {
 
                 Intent reply = new Intent(ACTION_GET_TAXON_SUGGESTIONS_RESULT);
                 reply.putExtra(TAXON_SUGGESTIONS, taxonSuggestions);
+                reply.putExtra(SUGGESTIONS_REQUEST_ID, intent.getStringExtra(SUGGESTIONS_REQUEST_ID));
                 reply.putExtra(OBS_PHOTO_URL, obsUrl);
                 reply.putExtra(OBS_PHOTO_FILENAME, obsFilename);
                 LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
@@ -4121,7 +4122,7 @@ public class INaturalistServiceImplementation {
         String url = HOST + "/guides/" + guideId.toString() + ".xml?locale=" + mApp.getPrefLocale();
 
         try {
-            OkHttpClient client = new OkHttpClient().newBuilder()
+            OkHttpClient client = SharedHttpClient.get().newBuilder()
                     .followRedirects(true)
                     .followSslRedirects(true)
                     .connectTimeout(HTTP_CONNECTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -5818,7 +5819,7 @@ public class INaturalistServiceImplementation {
     }
 
     private JSONArray request(String url, String method, ArrayList<Pair<String, String>> params, JSONObject jsonContent, boolean authenticated, boolean useJWTToken, boolean allowAnonymousJWTToken) throws AuthenticationException {
-        OkHttpClient client = new OkHttpClient().newBuilder()
+        OkHttpClient client = SharedHttpClient.get().newBuilder()
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .connectTimeout(HTTP_CONNECTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -6131,7 +6132,7 @@ public class INaturalistServiceImplementation {
     }
 
     private void contactUrl(String url) {
-        OkHttpClient client = new OkHttpClient();
+        OkHttpClient client = SharedHttpClient.get();
         Request request = new Request.Builder()
                 .addHeader("User-Agent", getUserAgent(mApp))
                 .head()
@@ -6175,7 +6176,7 @@ public class INaturalistServiceImplementation {
         INaturalistApp app = (INaturalistApp) context.getApplicationContext();
         String url = HOST + (authType == LoginType.OAUTH_PASSWORD ? "/oauth/token" : "/oauth/assertion_token");
 
-        OkHttpClient client = new OkHttpClient().newBuilder()
+        OkHttpClient client = SharedHttpClient.get().newBuilder()
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .connectTimeout(HTTP_CONNECTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)

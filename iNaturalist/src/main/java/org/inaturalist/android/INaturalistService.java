@@ -369,6 +369,7 @@ public class INaturalistService extends IntentService {
     public static final String ACTION_GET_TAXON_SUGGESTIONS_RESULT = "action_get_taxon_suggestions_result";
     public static final String TAXON_RESULT = "taxon_result";
     public static final String TAXON_SUGGESTIONS = "taxon_suggestions";
+    public static final String SUGGESTIONS_REQUEST_ID = "suggestions_request_id";
     public static final String GUIDE_XML_RESULT = "guide_xml_result";
     public static final String EMAIL = "email";
     public static final String OBS_PHOTO_FILENAME = "obs_photo_filename";
@@ -643,8 +644,14 @@ public class INaturalistService extends IntentService {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                INaturalistServiceImplementation implementation = new INaturalistServiceImplementation(getBaseContext());
-                implementation.onHandleIntentWorker(intent);
+                try {
+                    INaturalistServiceImplementation implementation = new INaturalistServiceImplementation(getBaseContext());
+                    implementation.onHandleIntentWorker(intent);
+                } catch (RuntimeException e) {
+                    // An uncaught exception on this thread would close the whole app. On newer Android
+                    // versions the same code runs in a worker, which already survives this.
+                    Logger.tag(TAG).error(e);
+                }
             }
         }).start();
     }

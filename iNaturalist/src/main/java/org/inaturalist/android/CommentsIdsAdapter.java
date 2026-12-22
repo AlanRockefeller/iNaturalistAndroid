@@ -100,6 +100,13 @@ public class CommentsIdsAdapter extends ArrayAdapter<BetterJSONObject> implement
 		mItems.add(0, newItem);
 	}
 
+	// getView always builds a new row. Left recyclable, ListView piles up the old ones and drops
+	// them without detaching, and their selectable text then keeps the whole page in memory.
+	@Override
+	public int getItemViewType(int position) {
+		return IGNORE_ITEM_VIEW_TYPE;
+	}
+
 	@Override
 	public View getView(final int position, View convertView, ViewGroup parent) { 
 		final Resources res = mContext.getResources();
@@ -475,7 +482,7 @@ public class CommentsIdsAdapter extends ArrayAdapter<BetterJSONObject> implement
 						Intent intent = new Intent(mContext, TaxonActivity.class);
 						JSONObject taxon = mItems.get(position).getJSONObject("taxon");
 						intent.putExtra(TaxonActivity.TAXON, new BetterJSONObject(taxon));
-						intent.putExtra(TaxonActivity.OBSERVATION, mObservation);
+						intent.putExtra(TaxonActivity.OBSERVATION, new BetterJSONObject(ObservationUtils.getObservationForIntent(mObservation.getJSONObject())));
 						intent.putExtra(TaxonActivity.DOWNLOAD_TAXON, true);
 						mContext.startActivity(intent);
 					}
@@ -626,7 +633,7 @@ public class CommentsIdsAdapter extends ArrayAdapter<BetterJSONObject> implement
 		Intent intent = new Intent(mContext, TaxonActivity.class);
 		intent.putExtra(TaxonActivity.TAXON, new BetterJSONObject(item.getJSONObject("taxon")));
 		intent.putExtra(TaxonActivity.DOWNLOAD_TAXON, true);
-        intent.putExtra(TaxonActivity.OBSERVATION, mObservation);
+        intent.putExtra(TaxonActivity.OBSERVATION, new BetterJSONObject(ObservationUtils.getObservationForIntent(mObservation.getJSONObject())));
         mContext.startActivity(intent);
 	}
 }

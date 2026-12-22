@@ -191,6 +191,7 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
 
             if (intent.getAction().equals(INaturalistService.HISTOGRAM_RESULT)) {
                 JSONObject months = innerResults.optJSONObject("month_of_year");
+                if (months == null) return;
                 List<Integer> monthValues = new ArrayList<>();
 
                 for (int i = 1; i <= 12; i++) {
@@ -588,9 +589,6 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
     private class TaxonReceiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
-            BaseFragmentActivity.safeUnregisterReceiver(mTaxonReceiver, TaxonActivity.this);
-
-
             boolean isSharedOnApp = intent.getBooleanExtra(INaturalistService.IS_SHARED_ON_APP, false);
             BetterJSONObject taxon;
 
@@ -600,6 +598,14 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
                 taxon = (BetterJSONObject) intent.getSerializableExtra(INaturalistService.TAXON_RESULT);
             }
 
+
+            Integer expectedId = mTaxon != null ? mTaxon.getInt("id") : null;
+            if ((taxon != null) && (expectedId != null) && !expectedId.equals(taxon.getInt("id"))) {
+                // Late result for a species page opened earlier - keep waiting for ours
+                return;
+            }
+
+            BaseFragmentActivity.safeUnregisterReceiver(this, TaxonActivity.this);
 
             if (taxon == null) {
                 // Connection error
@@ -1046,6 +1052,7 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
 
         BaseFragmentActivity.safeUnregisterReceiver(mTaxonBoundsReceiver, this);
         BaseFragmentActivity.safeUnregisterReceiver(mTaxonReceiver, this);
+        BaseFragmentActivity.safeUnregisterReceiver(mHistogramReceiver, this);
     }
 
     @Override

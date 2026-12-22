@@ -8,6 +8,12 @@ for testing long identification sessions in Explore. This fork preserves the ori
 and returned to Explore. After the pager fix the same phone reached observation 112, opening
 and canceling ID confirmation seven times. No identifications were posted during this test.
 
+A tester submitting IDs then still crashed after about 45. The current version fixes two more
+causes. Tapping Add ID on an observation with many identifications could exceed an Android size
+limit, and every page viewed stayed in memory until the app ran out. An emulator session of
+100 submitted IDs now stays at about 20 MB of Java heap, where the previous release passed
+340 MB after 20.
+
 - [Crash report, reproduction steps and measurements](docs/explore-identifications.md)
 - [Build and install iNat ID Test alongside Classic](docs/test-build.md)
 
