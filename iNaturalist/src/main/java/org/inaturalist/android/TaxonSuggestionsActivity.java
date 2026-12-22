@@ -538,6 +538,9 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
     private void getTaxonSuggestions() {
         if (mSearchFilters == null) return;
 
+        // Changing photo, source or filter while suggestions are loading replaces the previous request
+        BaseFragmentActivity.safeUnregisterReceiver(mTaxonSuggestionsReceiver, this);
+
         // Get taxon suggestions
         BetterJSONObject cachedResults = null;
 
@@ -557,8 +560,6 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
             return;
         }
 
-        // Changing photo or filter while suggestions are loading replaces the previous request
-        BaseFragmentActivity.safeUnregisterReceiver(mTaxonSuggestionsReceiver, this);
         mTaxonSuggestionsReceiver = new TaxonSuggestionsReceiver();
         IntentFilter filter = new IntentFilter(INaturalistService.ACTION_GET_TAXON_SUGGESTIONS_RESULT);
         BaseFragmentActivity.safeRegisterReceiver(mTaxonSuggestionsReceiver, filter, this);

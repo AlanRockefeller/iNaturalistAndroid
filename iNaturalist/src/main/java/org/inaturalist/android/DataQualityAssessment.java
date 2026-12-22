@@ -165,13 +165,14 @@ public class DataQualityAssessment extends AppCompatActivity implements DataQual
         filter2.addAction(INaturalistService.DELETE_DATA_QUALITY_VOTE_RESULT);
         BaseFragmentActivity.safeRegisterReceiver(mChangeDataQualityMetricsReceiver, filter2, this);
 
-        // Stays registered while paused, so a vote that finishes then still shows
-        BaseFragmentActivity.safeUnregisterReceiver(mIdCanBeImprovedReceiver, this);
-        mIdCanBeImprovedReceiver = new IdCanBeImprovedReceiver();
-        IntentFilter filter3 = new IntentFilter(INaturalistService.ID_CAN_BE_IMPROVED_RESULT);
-        filter3.addAction(INaturalistService.ID_CANNOT_BE_IMPROVED_RESULT);
-        filter3.addAction(INaturalistService.DELETE_ID_CAN_BE_IMPROVED_VOTE_RESULT);
-        BaseFragmentActivity.safeRegisterReceiver(mIdCanBeImprovedReceiver, filter3, this);
+        // Stays registered until onDestroy, so a vote that finishes while paused still shows
+        if (mIdCanBeImprovedReceiver == null) {
+            mIdCanBeImprovedReceiver = new IdCanBeImprovedReceiver();
+            IntentFilter filter3 = new IntentFilter(INaturalistService.ID_CAN_BE_IMPROVED_RESULT);
+            filter3.addAction(INaturalistService.ID_CANNOT_BE_IMPROVED_RESULT);
+            filter3.addAction(INaturalistService.DELETE_ID_CAN_BE_IMPROVED_VOTE_RESULT);
+            BaseFragmentActivity.safeRegisterReceiver(mIdCanBeImprovedReceiver, filter3, this);
+        }
     }
 
 
