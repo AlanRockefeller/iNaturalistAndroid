@@ -414,7 +414,9 @@ public class Observation implements BaseColumns, Serializable {
         this.observed_on_string_was = this.observed_on_string;
         this.time_zone = o.getString("time_zone");
         // The API names the zone of the observation time differently from the field we upload
-        if ((this.time_zone == null) && (o.getString("time_observed_at") != null)) this.time_zone = o.getString("observed_time_zone");
+        if ((this.time_zone == null) && (o.getString("time_observed_at") != null) && CaptureTime.known(o.getString("observed_time_zone"))) {
+            this.time_zone = o.getString("observed_time_zone");
+        }
         this.time_zone_was = this.time_zone;
         this.license = o.getString("license_code");
         if (this.license != null) this.license = this.license.toLowerCase();
@@ -799,7 +801,9 @@ public class Observation implements BaseColumns, Serializable {
             if ((this.longitude == null) && (observation.longitude != null)) { this.longitude = observation.longitude; isModified = true; }
             if ((this.observed_on == null) && (observation.observed_on != null)) { this.observed_on = observation.observed_on; isModified = true; }
             if ((this.observed_on_string == null) && (observation.observed_on_string != null)) { this.observed_on_string = observation.observed_on_string; isModified = true; }
-            if ((this.time_zone == null) && (observation.time_zone != null) && areFieldsEqual(this.observed_on_string, observation.observed_on_string)) { this.time_zone = observation.time_zone; isModified = true; }
+            // Only for the same reading and instant. A time entered here may still be waiting to upload.
+            if ((this.time_zone == null) && (observation.time_zone != null) && areFieldsEqual(this.observed_on_string, observation.observed_on_string)
+                    && ((this.time_observed_at == null) || areFieldsEqual(this.time_observed_at, observation.time_observed_at))) { this.time_zone = observation.time_zone; isModified = true; }
             if ((this.license == null) && (observation.license != null)) { this.license = observation.license; isModified = true; }
             if ((this.out_of_range == null) && (observation.out_of_range != null)) { this.out_of_range = observation.out_of_range; isModified = true; }
             if ((this.captive == null) && (observation.captive != null)) { this.captive = observation.captive; isModified = true; }

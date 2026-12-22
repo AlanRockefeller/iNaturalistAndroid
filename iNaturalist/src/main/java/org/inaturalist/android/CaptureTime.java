@@ -101,6 +101,22 @@ final class CaptureTime {
         return clock(text, id);
     }
 
+    // Java silently replaces a name that this phone doesn't know with GMT.
+    static boolean known(String id) {
+        return id != null && ("GMT".equals(id) || !"GMT".equals(TimeZone.getTimeZone(id).getID()));
+    }
+
+    // The offset to keep when the user corrects a reading. A camera clock can disagree with the zone of
+    // the place, and the corrected reading is still by that clock. If they agree, the zone decides, since
+    // another date can have a different DST offset.
+    static String keptOffset(String text, String id, Timestamp instant) {
+        String explicit = offset(text);
+        if (explicit == null || id == null) return explicit;
+        if (instant == null) return null;
+        int camera = TimeZone.getTimeZone("GMT" + explicit).getOffset(instant.getTime());
+        return camera == TimeZone.getTimeZone(id).getOffset(instant.getTime()) ? null : explicit;
+    }
+
     static CaptureTime resolve(String wall, String explicit, String id) throws ParseException {
         if (!wall.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"))
             throw new ParseException("Invalid capture date", 0);

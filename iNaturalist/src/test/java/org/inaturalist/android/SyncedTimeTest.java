@@ -74,6 +74,36 @@ public class SyncedTimeTest {
         assertEquals("America/Los_Angeles", local.time_zone);
     }
 
+    @Test public void serverZoneIsNotAppliedToAReadingKeptInUtc() throws Exception {
+        Observation local = downloaded(reply());
+        local._updated_at = at("2026-12-22T00:00:00Z");
+        local.time_zone = null;
+        local.time_observed_at = at("2026-12-20T14:00:00Z");
+        local.merge(downloaded(reply()));
+        assertNull(local.time_zone);
+    }
+
+    @Test public void unknownServerZoneIsIgnored() throws Exception {
+        assertNull(downloaded(reply().put("observed_time_zone", "America/Not_On_This_Phone")).time_zone);
+        assertEquals("Etc/UTC", downloaded(reply().put("observed_time_zone", "Etc/UTC")).time_zone);
+    }
+
+    @Test public void correctingATimeKeepsACameraOffsetThatDiffersFromThePlace() throws Exception {
+        // Camera left on standard time in Sydney's summer
+        String text = "2026-12-12 21:10:03+10:00";
+        Timestamp instant = at("2026-12-12T11:10:03Z");
+        String kept = CaptureTime.keptOffset(text, "Australia/Sydney", instant);
+        assertEquals("+10:00", kept);
+        assertEquals(at("2026-12-12T11:15:03Z"), CaptureTime.resolve("2026-12-12T21:15:03", kept, "Australia/Sydney").stamp);
+
+        // The camera agrees with the place, so a winter date gets the winter offset
+        text = "2026-12-12 21:10:03+11:00";
+        kept = CaptureTime.keptOffset(text, "Australia/Sydney", at("2026-12-12T10:10:03Z"));
+        assertNull(kept);
+        assertEquals(at("2026-07-12T11:10:03Z"), CaptureTime.resolve("2026-07-12T21:10:03", kept, "Australia/Sydney").stamp);
+        assertEquals("+11:00", CaptureTime.keptOffset(text, null, instant));
+    }
+
     @Test public void lostZoneIsRecoveredFromTheInstant() {
         assertEquals("2026-12-20 14:00", shown(CaptureTime.clock(WALL, null, INSTANT), INSTANT));
         Timestamp nepal = at("2026-12-20T08:15:00Z");

@@ -1754,6 +1754,7 @@ public class ObservationEditor extends Fragment {
                 mHelper.confirm(getString(R.string.remove_time_observed), getString(R.string.are_you_sure_you_want_to_remove_time),
                         (DialogInterface.OnClickListener) (dialogInterface, i) -> {
                             captureEdited = true;
+                            TimeZone shownIn = clock(); // needs the time that is about to be removed
                             mTimeSetByUser = null;
                             mObservation.time_observed_at = null;
                             mTimeObservedAtButton.setText(R.string.set_time);
@@ -1763,7 +1764,7 @@ public class ObservationEditor extends Fragment {
                                 // Just date set now
                                 Timestamp refDate = mDateSetByUser;
                                 SimpleDateFormat day = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-                                day.setTimeZone(clock());
+                                day.setTimeZone(shownIn);
                                 changeClock(day.format(refDate), null, true);
                             } else {
                                 // No time nor date
@@ -2371,8 +2372,12 @@ public class ObservationEditor extends Fragment {
     }
 
     private void changeClock(String date, String time, boolean removingTime) {
-        boolean draft = automaticInstant || inferredClock || mObservation.time_zone == null;
-        String zone = draft ? locationZone() : region();
+        String place = locationZone();
+        boolean moved = place != null
+                && (!java.util.Objects.equals(mObservation.latitude, mObservation.latitude_was)
+                || !java.util.Objects.equals(mObservation.longitude, mObservation.longitude_was));
+        boolean draft = automaticInstant || inferredClock || mObservation.time_zone == null || moved;
+        String zone = draft ? place : region();
         String offset = CaptureTime.offset(mObservation.observed_on_string);
         try {
             long now = System.currentTimeMillis();
@@ -2390,7 +2395,8 @@ public class ObservationEditor extends Fragment {
             } else {
                 String previousZone = mObservation.time_zone;
                 // A new date can have a different DST offset from the original photo.
-                String fixedOffset = !draft && zone != null ? null : offset;
+                String fixedOffset = draft ? offset : CaptureTime.keptOffset(
+                        mObservation.observed_on_string, zone, mObservation.time_observed_at);
                 CaptureTime edited = CaptureTime.resolve(date + "T" + time, fixedOffset, zone);
                 if (zone != null && edited.zone == null && fixedOffset == null) {
                     mHelper.alert(getString(R.string.invalid_local_time));
