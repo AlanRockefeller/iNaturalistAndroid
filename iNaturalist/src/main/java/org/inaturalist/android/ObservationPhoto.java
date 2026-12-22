@@ -3,7 +3,9 @@ package org.inaturalist.android;
 import java.io.Serializable;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import org.apache.http.NameValuePair;
 import org.apache.http.message.BasicNameValuePair;
 import org.json.JSONException;
@@ -277,6 +279,29 @@ public class ObservationPhoto implements BaseColumns, Serializable {
         } else {
             return ContentUris.withAppendedId(CONTENT_URI, _id);
         }
+    }
+
+    /**
+     * Whether a row on this phone is this photo from the server. A row has no ID yet if the photo was
+     * uploaded but the reply never arrived. Its UUID was sent along, and is the same on both sides.
+     */
+    boolean isSameAs(ObservationPhoto remote) {
+        if (id != null && id != 0) return id.equals(remote.id);
+        return uuid != null && uuid.equalsIgnoreCase(remote.uuid);
+    }
+
+    /** All rows that are this photo from the server, starting with the one to keep. */
+    static List<ObservationPhoto> findCopies(List<ObservationPhoto> rows, ObservationPhoto remote) {
+        List<ObservationPhoto> copies = new ArrayList<>();
+        for (ObservationPhoto row : rows) {
+            if (row.isSameAs(remote)) copies.add(row);
+        }
+        // One the user can still see, and preferably the one with its file on the phone
+        Collections.sort(copies, (a, b) -> {
+            int deleted = Boolean.compare(Boolean.TRUE.equals(a.is_deleted), Boolean.TRUE.equals(b.is_deleted));
+            return deleted != 0 ? deleted : Boolean.compare(a.photo_filename == null, b.photo_filename == null);
+        });
+        return copies;
     }
 
     public void merge(ObservationPhoto observation_photo) {

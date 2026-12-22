@@ -1,5 +1,8 @@
 package org.inaturalist.android;
 
+import android.content.ContentValues;
+import android.database.Cursor;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -11,6 +14,32 @@ import java.util.Iterator;
 import java.util.Set;
 
 public class ObservationUtils {
+
+    /**
+     * Saves just the identification that the server sent back. The rest of the copy on this phone can be older
+     * than the website's, so it must not be written as if the user had edited it: the next sync would upload it.
+     */
+    public static ContentValues getTaxonValues(Observation observation) {
+        ContentValues cv = new ContentValues();
+        cv.put(Observation.TAXON_ID, observation.taxon_id);
+        cv.put(Observation.SPECIES_GUESS, observation.species_guess);
+        cv.put(Observation.PREFERRED_COMMON_NAME, observation.preferred_common_name);
+        cv.put(Observation.ICONIC_TAXON_NAME, observation.iconic_taxon_name);
+        cv.put(Observation.SCIENTIFIC_NAME, observation.scientific_name);
+        cv.put(Observation.RANK_LEVEL, observation.rank_level != null ? observation.rank_level : 99);
+        cv.put(Observation.RANK, observation.rank);
+        cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
+        return cv;
+    }
+
+    /** Position of the first row with this value, or -1. A caller must not fall back to another observation. */
+    public static int findRow(Cursor cursor, String column, long value) {
+        int index = cursor.getColumnIndexOrThrow(column);
+        for (boolean found = cursor.moveToFirst(); found; found = cursor.moveToNext()) {
+            if (!cursor.isNull(index) && cursor.getLong(index) == value) return cursor.getPosition();
+        }
+        return -1;
+    }
     private static final String TAG = "ObservationUtils";
 
     private static final Set<String> INTENT_OBSERVATION_PARTS = new HashSet<>(Arrays.asList(
