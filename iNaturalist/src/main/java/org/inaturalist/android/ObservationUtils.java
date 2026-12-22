@@ -5,8 +5,18 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.tinylog.Logger;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Set;
+
 public class ObservationUtils {
     private static final String TAG = "ObservationUtils";
+
+    private static final Set<String> INTENT_OBSERVATION_PARTS = new HashSet<>(Arrays.asList(
+            "observation_photos", "observation_sounds", "sounds", "taxon", "user", "preferences"));
+
+    private static final String[] PROJECT_LISTS = { "project_observations", "non_traditional_projects" };
 
     public static BetterJSONObject getMinimalIdentificationResults(BetterJSONObject results, String username) {
         if (results == null) return null;
@@ -208,6 +218,55 @@ public class ObservationUtils {
         return minimaldObs;
     }
 
+
+    /**
+     * Returns a copy of an observation to hand to another screen. A popular observation has hundreds
+     * of identifications, comments and faves, and Android kills the app when an Intent gets close to
+     * 1 MB. Keeps all plain fields plus the photos, sounds, taxon and observer.
+     */
+    public static JSONObject getObservationForIntent(JSONObject observation) {
+        if (observation == null) return null;
+
+        JSONObject result = new JSONObject();
+        Iterator<String> keys = observation.keys();
+        try {
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Object value = observation.opt(key);
+                boolean isList = (value instanceof JSONArray) || (value instanceof JSONObject);
+                if (!isList || INTENT_OBSERVATION_PARTS.contains(key)) result.put(key, value);
+            }
+
+            // The next screen only needs to know which projects these are
+            for (String key : PROJECT_LISTS) {
+                JSONArray projects = observation.optJSONArray(key);
+                if (projects == null) continue;
+                JSONArray projectIds = new JSONArray();
+                for (int i = 0; i < projects.length(); i++) {
+                    JSONObject project = projects.optJSONObject(i);
+                    if ((project == null) || !project.has("project_id")) continue;
+                    projectIds.put(new JSONObject().put("project_id", project.opt("project_id")));
+                }
+                result.put(key, projectIds);
+            }
+        } catch (JSONException e) {
+            Logger.tag(TAG).error(e);
+        }
+
+        return result;
+    }
+
+    /** Same as above, for an observation in string form. Returns null if there isn't one. */
+    public static String getObservationForIntent(String observation) {
+        if (observation == null) return null;
+
+        try {
+            return getObservationForIntent(new JSONObject(observation)).toString();
+        } catch (JSONException e) {
+            Logger.tag(TAG).error(e);
+            return null;
+        }
+    }
 
     // Returns a minimal version of an identification JSON (used to lower memory usage)
     public static JSONObject getMinimalIdentification(JSONObject identification, String username) {

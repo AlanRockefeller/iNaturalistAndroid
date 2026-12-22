@@ -71,6 +71,12 @@ public class FavoritesAdapter extends ArrayAdapter<BetterJSONObject> {
 		mItems.add(0, newItem);
 	}
 
+	// getView never reuses rows, so have ListView detach the old ones (see CommentsIdsAdapter)
+	@Override
+	public int getItemViewType(int position) {
+		return IGNORE_ITEM_VIEW_TYPE;
+	}
+
 	@Override
 	public View getView(final int position, View convertView, ViewGroup parent) {
 		Resources res = mContext.getResources();

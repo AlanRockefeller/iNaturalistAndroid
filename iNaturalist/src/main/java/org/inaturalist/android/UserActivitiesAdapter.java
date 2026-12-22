@@ -443,6 +443,8 @@ class UserActivitiesAdapter extends ArrayAdapter<String> {
     }
 
     public void registerReceivers() {
+        // Called by the constructor and again on every resume
+        BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, mContext);
         mObservationReceiver = new ObservationReceiver();
         IntentFilter filter = new IntentFilter(INaturalistService.ACTION_GET_AND_SAVE_OBSERVATION_RESULT);
         BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, mContext);

@@ -17,6 +17,7 @@ import uk.co.senab.photoview.PhotoViewAttacher;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
+import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
@@ -52,6 +53,7 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 
 import android.util.Pair;
+import android.util.SparseArray;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
@@ -370,6 +372,8 @@ public class ObservationPhotosViewer extends AppCompatActivity {
         }
  		int mDefaultTaxonIcon;
  		List<String> mImages;
+        final RequestManager mGlide;
+        final SparseArray<Target<Drawable>> mOnlineTargets = new SparseArray<>();
         List<ImageView> mImageViews;
         List<PhotoViewAttacher> mImageViewAttachers;
         List<Long> mPhotoIds;
@@ -395,6 +399,7 @@ public class ObservationPhotosViewer extends AppCompatActivity {
         // Load offline photos for a new observation
         public IdPicsPagerAdapter(Activity activity, ViewPager viewPager, int observationId, int _observationId, String uuid) {
             mActivity = activity;
+            mGlide = Glide.with(activity);
             mViewPager = viewPager;
             mImages = new ArrayList<String>();
             mImageViews = new ArrayList<>();
@@ -466,6 +471,7 @@ public class ObservationPhotosViewer extends AppCompatActivity {
         // Load online photos for an existing observation
  		public IdPicsPagerAdapter(Activity activity, ViewPager viewPager, JSONObject observation, boolean isTaxon) {
             mActivity = activity;
+            mGlide = Glide.with(activity);
             mViewPager = viewPager;
  			mImages = new ArrayList<String>();
             mImageViews = new ArrayList<>();
@@ -576,8 +582,7 @@ public class ObservationPhotosViewer extends AppCompatActivity {
                     attacher = new PhotoViewAttacher(imageView);
                     mImageViewAttachers.set(position, attacher);
                     final PhotoViewAttacher finalAttacher2 = attacher;
-                    GlideApp.with(mActivity)
-                            .load(new File(imagePath))
+                    mGlide.load(new File(imagePath))
                             .listener(new RequestListener<Drawable>() {
                                 @Override
                                 public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Drawable> target, boolean isFirstResource) {
@@ -627,13 +632,11 @@ public class ObservationPhotosViewer extends AppCompatActivity {
 
                     final PhotoViewAttacher finalAttacher = attacher;
 
-                    RequestBuilder<Drawable> imageRequest = Glide.with(mActivity)
-                            .load(imageUrl);
+                    RequestBuilder<Drawable> imageRequest = mGlide.load(imageUrl);
 
                     if (thumbnailUrl != null) {
                         // Load a scaled down version (thumbnail) of the image first
-                        RequestBuilder<Drawable> thumbnailRequest = Glide.
-                                with(mActivity).
+                        RequestBuilder<Drawable> thumbnailRequest = mGlide.
                                 load(thumbnailUrl).
                                 apply(new RequestOptions().placeholder(mDefaultTaxonIcon));
                         imageRequest = imageRequest.thumbnail(thumbnailRequest);
@@ -643,7 +646,7 @@ public class ObservationPhotosViewer extends AppCompatActivity {
 ;
                     }
 
-                    BaseTarget target = new BaseTarget<Drawable>() {
+                    BaseTarget<Drawable> target = new BaseTarget<Drawable>() {
                         @Override
                         public void onResourceReady(Drawable bitmap, Transition<? super Drawable> transition) {
                             imageView.setImageDrawable(bitmap);
@@ -659,7 +662,14 @@ public class ObservationPhotosViewer extends AppCompatActivity {
 
                         @Override
                         public void removeCallback(SizeReadyCallback cb) {}
+
+                        @Override
+                        public void onLoadCleared(@Nullable Drawable placeholder) {
+                            // Glide is about to reuse this bitmap
+                            imageView.setImageDrawable(null);
+                        }
                     };
+                    mOnlineTargets.put(position, target);
 
 
                     imageRequest.into(target);
@@ -701,6 +711,15 @@ public class ObservationPhotosViewer extends AppCompatActivity {
  		@Override
  		public void destroyItem(ViewGroup container, int position, Object object) {
  			container.removeView((View) object);
+
+ 			// These are full-size photos - don't hold on to the ones that aren't on screen
+ 			Target<Drawable> target = mOnlineTargets.get(position);
+ 			mOnlineTargets.remove(position);
+ 			if (target != null) mGlide.clear(target);
+ 			ImageView imageView = mImageViews.get(position);
+ 			if (imageView != null) mGlide.clear(imageView);
+ 			mImageViews.set(position, null);
+ 			mImageViewAttachers.set(position, null);
  		}
 
  		@Override

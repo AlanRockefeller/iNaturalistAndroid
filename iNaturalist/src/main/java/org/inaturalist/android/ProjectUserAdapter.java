@@ -41,6 +41,12 @@ class ProjectUserAdapter extends ArrayAdapter<String> {
         return (mResultList != null ? mResultList.size() : 0);
     }
 
+    // getView never reuses rows, so have ListView detach the old ones (see CommentsIdsAdapter)
+    @Override
+    public int getItemViewType(int position) {
+        return IGNORE_ITEM_VIEW_TYPE;
+    }
+
     public View getView(int position, View convertView, ViewGroup parent) {
         LayoutInflater inflater = (LayoutInflater) mContext.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
         View view = inflater.inflate(R.layout.project_user_item, parent, false);

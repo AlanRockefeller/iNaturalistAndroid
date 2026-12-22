@@ -116,10 +116,16 @@ android {
     kotlinOptions {
         jvmTarget = JavaVersion.VERSION_1_8.toString()
     }
+    testOptions {
+        // Lets unit tests create an Observation, which builds Android Uris when its class loads
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
     testImplementation "junit:junit:4.13.2"
+    // Unit tests otherwise only get Android's stubbed-out org.json
+    testImplementation "org.json:json:20240303"
     implementation 'com.google.firebase:firebase-crashlytics:17.2.1'
     implementation 'androidx.multidex:multidex:2.0.0'
     implementation project(':library')

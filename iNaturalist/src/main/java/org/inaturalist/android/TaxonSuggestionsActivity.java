@@ -10,7 +10,6 @@ import android.content.res.Resources;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.os.Handler;
 
 import androidx.annotation.StringRes;
 import androidx.appcompat.widget.AppCompatRadioButton;
@@ -221,20 +220,23 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
     }
 
     private class TaxonSuggestionsReceiver extends BroadcastReceiver {
+        private final String mRequestId = UUID.randomUUID().toString();
+
         @Override
         public void onReceive(Context context, Intent intent) {
-            BaseFragmentActivity.safeUnregisterReceiver(mTaxonSuggestionsReceiver, TaxonSuggestionsActivity.this);
-
-            String obsUrl = intent.getStringExtra(INaturalistService.OBS_PHOTO_URL);
-            String obsFilename = intent.getStringExtra(INaturalistService.OBS_PHOTO_FILENAME);
-
-            if ((obsUrl != null && mObsPhotoUrl != null && !obsUrl.equals(mObsPhotoUrl)) || (obsFilename != null && mObsPhotoFilename != null && !obsFilename.equals(mObsPhotoFilename))) {
+            if (!mRequestId.equals(intent.getStringExtra(INaturalistService.SUGGESTIONS_REQUEST_ID))) {
+                // Late result for another photo, source or filter - keep waiting for ours
                 return;
             }
+
+            BaseFragmentActivity.safeUnregisterReceiver(this, TaxonSuggestionsActivity.this);
 
             BetterJSONObject resultsObject = (BetterJSONObject) intent.getSerializableExtra(INaturalistService.TAXON_SUGGESTIONS);
 
             if (resultsObject == null) {
+                // Connection error
+                mNoNetwork.setVisibility(View.VISIBLE);
+                mLoadingSuggestions.setVisibility(View.GONE);
                 return;
             }
 
@@ -286,10 +288,15 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
         mTaxonSuggestions = new ArrayList<>();
         mDisplayedSuggestions = new ArrayList<>();
 
-        JSONArray suggestions = resultsObject.getJSONArray("results").getJSONArray();
+        SerializableJSONArray results = resultsObject.getJSONArray("results");
+        JSONArray suggestions = results != null ? results.getJSONArray() : new JSONArray();
 
         for (int i = 0; i < suggestions.length(); i++) {
-            mTaxonSuggestions.add(new BetterJSONObject(suggestions.optJSONObject(i)));
+            JSONObject suggestion = suggestions.optJSONObject(i);
+            // Everything below needs both parts
+            if ((suggestion == null) || (suggestion.optJSONObject("taxon") == null) ||
+                    (suggestion.optJSONObject("source_details") == null)) continue;
+            mTaxonSuggestions.add(new BetterJSONObject(suggestion));
         }
 
         mTaxonCommonAncestor = null;
@@ -550,11 +557,14 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
             return;
         }
 
+        // Changing photo or filter while suggestions are loading replaces the previous request
+        BaseFragmentActivity.safeUnregisterReceiver(mTaxonSuggestionsReceiver, this);
         mTaxonSuggestionsReceiver = new TaxonSuggestionsReceiver();
         IntentFilter filter = new IntentFilter(INaturalistService.ACTION_GET_TAXON_SUGGESTIONS_RESULT);
         BaseFragmentActivity.safeRegisterReceiver(mTaxonSuggestionsReceiver, filter, this);
 
         Intent serviceIntent = new Intent(INaturalistService.ACTION_GET_TAXON_SUGGESTIONS, null, this, INaturalistService.class);
+        serviceIntent.putExtra(INaturalistService.SUGGESTIONS_REQUEST_ID, mTaxonSuggestionsReceiver.mRequestId);
         serviceIntent.putExtra(INaturalistService.OBS_PHOTO_FILENAME, mObsPhotoFilename);
         serviceIntent.putExtra(INaturalistService.OBS_PHOTO_URL, mObsPhotoUrl);
         serviceIntent.putExtra(INaturalistService.LONGITUDE, mLongitude);
@@ -595,6 +605,7 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
 
         INaturalistService.callService(this, serviceIntent);
 
+        mNoNetwork.setVisibility(View.GONE);
         mLoadingSuggestions.setVisibility(View.VISIBLE);
         mSuggestionsContainer.setVisibility(View.GONE);
     }
@@ -770,6 +781,7 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
     }
 
     private void loadSuggestions() {
+        mNoNetwork.setVisibility(View.GONE);
         mLoadingSuggestions.setVisibility(View.GONE);
         mSuggestionsContainer.setVisibility(View.VISIBLE);
 
@@ -949,16 +961,9 @@ public class TaxonSuggestionsActivity extends AppCompatActivity {
     }
 
     private void resizeSuggestionsList() {
-        final Handler handler = new Handler();
         if ((mSuggestionsList.getVisibility() == View.VISIBLE) && (mSuggestionsList.getWidth() == 0)) {
             // UI not initialized yet - try later
-            handler.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    resizeSuggestionsList();
-                }
-            }, 100);
-
+            ActivityHelper.whenLaidOut(mSuggestionsList, this::resizeSuggestionsList);
             return;
         }
 

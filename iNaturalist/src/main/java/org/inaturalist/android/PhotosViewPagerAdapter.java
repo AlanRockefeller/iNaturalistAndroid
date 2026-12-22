@@ -191,7 +191,7 @@ class PhotosViewPagerAdapter extends PagerAdapter {
                     intent.putExtra(ObservationPhotosViewer.OBSERVATION_UUID, mObservation.uuid);
                     intent.putExtra(ObservationPhotosViewer.IS_NEW_OBSERVATION, !mIsExternal);
                     intent.putExtra(ObservationPhotosViewer.READ_ONLY, true);
-                    intent.putExtra(ObservationPhotosViewer.OBSERVATION, mObservationJson);
+                    intent.putExtra(ObservationPhotosViewer.OBSERVATION, ObservationUtils.getObservationForIntent(mObservationJson));
                     ((Activity)mContext).startActivity(intent);
                 })
                 .register();

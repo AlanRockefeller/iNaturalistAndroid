@@ -514,6 +514,7 @@ public class Observation implements BaseColumns, Serializable {
         this.last_identifications_count = this.identifications_count;
 
         this.projects = o.getJSONArray("project_observations");
+        if (this.projects == null) this.projects = new SerializableJSONArray();
         if ((o.has("non_traditional_projects")) && (o.getJSONArray("non_traditional_projects").getJSONArray().length() > 0)) {
             // Also add umbrella projects
             JSONArray projects = this.projects.getJSONArray();

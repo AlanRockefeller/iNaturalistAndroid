@@ -596,7 +596,7 @@ public class MissionDetails extends AppCompatActivity implements AppBarLayout.On
                     // Load the observation details screen
                     JSONObject item = (JSONObject) view.getTag();
                     Intent intent = new Intent(MissionDetails.this, ObservationViewerSlider.class);
-                    intent.putExtra("observation", item.toString());
+                    intent.putExtra("observation", ObservationUtils.getObservationForIntent(item).toString());
                     intent.putExtra("read_only", true);
                     intent.putExtra("reload", true);
                     startActivity(intent);

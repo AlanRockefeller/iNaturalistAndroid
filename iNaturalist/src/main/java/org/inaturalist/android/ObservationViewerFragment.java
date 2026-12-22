@@ -123,6 +123,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
     private static String TAG = "ObservationViewerFragment";
 
+    private static final int DOWNLOAD_TIMEOUT_MS = 30 * 1000;
+
     public final static String SHOW_COMMENTS = "show_comments";
     public final static String SCROLL_TO_COMMENTS_BOTTOM = "scroll_to_comments_bottom";
 
@@ -818,6 +820,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         ((SupportMapFragment)getChildFragmentManager().findFragmentById(R.id.location_map)).getMapAsync(new OnMapReadyCallback() {
             @Override
             public void onMapReady(GoogleMap googleMap) {
+                // The page may have been swiped away while the map was loading
+                if (getActivity() == null) return;
                 mMap = googleMap;
                 if (mHelper == null) mHelper = new ActivityHelper(getActivity());
 
@@ -946,6 +950,14 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    public void setInitialSavedState(@Nullable SavedState state) {
+        // The pager passes the state of a discarded page when swiping back to it. That page's Bridge
+        // data is gone (see SavedStateCleaner), so rebuild it from its arguments instead.
+        // Pages restored by Android after rotation don't go through here.
+        super.setInitialSavedState(null);
     }
 
     private void reloadObservation(Bundle savedInstanceState, boolean forceReload) {
@@ -1539,7 +1551,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         intent.putExtra(IdentificationActivity.OBS_PHOTO_URL, mObservation.photos.get(0).photo_url);
                     }
                 }
-                intent.putExtra(IdentificationActivity.OBSERVATION, mObsJson);
+                intent.putExtra(IdentificationActivity.OBSERVATION, ObservationUtils.getObservationForIntent(mObsJson));
                 startActivityForResult(intent, NEW_ID_REQUEST_CODE);
             }
         });
@@ -2306,9 +2318,10 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         final String imageUrl = defaultPhoto.getString("square_url");
 
                         // User switched to another obs in the meantime
-                        if (getActivity() == null) return;
+                        Activity activity = getActivity();
+                        if (activity == null) return;
 
-                        getActivity().runOnUiThread(new Runnable() {
+                        activity.runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
                                 if (getActivity() == null) return;
@@ -2347,6 +2360,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         try {
             URL url = new URL(uri);
             conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(DOWNLOAD_TIMEOUT_MS);
+            conn.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
             String jwtToken = mApp.getJWTToken();
             if (mApp.loggedIn() && (jwtToken != null)) conn.setRequestProperty ("Authorization", jwtToken);
             conn.setRequestProperty("User-Agent", INaturalistServiceImplementation.getUserAgent(mApp));
@@ -2488,7 +2503,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             case R.id.edit_observation:
                 intent = new Intent(Intent.ACTION_EDIT, mUri, getActivity(), ObservationEditorSlider.class);
                 if (mTaxon != null) mApp.setServiceResult(ObservationEditor.TAXON, mTaxon.toString());
-                if (mObsJson != null) intent.putExtra(ObservationEditor.OBSERVATION_JSON, mObsJson);
+                if (mObsJson != null) intent.putExtra(ObservationEditor.OBSERVATION_JSON, ObservationUtils.getObservationForIntent(mObsJson));
                 getActivity().startActivityForResult(intent, REQUEST_CODE_EDIT_OBSERVATION);
                 return true;
             case R.id.flag_captive:
@@ -2504,7 +2519,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 return true;
             case R.id.duplicate:
                 intent = new Intent(Intent.ACTION_EDIT, mUri, getActivity(), ObservationEditorSlider.class);
-                if (mObsJson != null) intent.putExtra(ObservationEditor.OBSERVATION_JSON, mObsJson);
+                if (mObsJson != null) intent.putExtra(ObservationEditor.OBSERVATION_JSON, ObservationUtils.getObservationForIntent(mObsJson));
                 intent.putExtra(ObservationEditor.DUPLICATE, true);
                 intent.putExtra(ObservationEditor.DUPLICATED_URI, mUri.toString());
                 startActivity(intent);
@@ -3156,7 +3171,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 	}
 
     private void downloadCommunityTaxon(boolean downloadFromOriginalObservation) {
-        if (getActivity() == null) return;
+        // Runs on a background thread, and the user can swipe to another page at any point
+        final Activity activity = getActivity();
+        if (activity == null) return;
         if (mObsJson == null) return;
 
         JSONObject observation;
@@ -3181,9 +3198,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
         if (taxonId == -1) {
             // No taxon - get the generic attributes (no taxon)
-            Intent serviceIntent = new Intent(INaturalistService.ACTION_GET_ATTRIBUTES_FOR_TAXON, null, getActivity(), INaturalistService.class);
+            Intent serviceIntent = new Intent(INaturalistService.ACTION_GET_ATTRIBUTES_FOR_TAXON, null, activity, INaturalistService.class);
             if (mObservation != null) serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
-            INaturalistService.callService(getActivity(), serviceIntent);
+            INaturalistService.callService(activity, serviceIntent);
             return;
         }
 
@@ -3197,8 +3214,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
         if (taxon == null) {
             mAttributes = new SerializableJSONArray();
-            if (getActivity() == null) return;
-            getActivity().runOnUiThread(new Runnable() {
+            activity.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     if (getActivity() == null) return;
@@ -3214,18 +3230,19 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
         Logger.tag(TAG).debug("downloadCommunityTaxon 2 - " + taxon.optInt("id"));
 
+        // Swiped away during the download
         if (getActivity() == null) return;
 
         // Now that we have full taxon details, we can retrieve the annotations/attributes for that taxon
-        Intent serviceIntent = new Intent(INaturalistService.ACTION_GET_ATTRIBUTES_FOR_TAXON, null, getActivity(), INaturalistService.class);
+        Intent serviceIntent = new Intent(INaturalistService.ACTION_GET_ATTRIBUTES_FOR_TAXON, null, activity, INaturalistService.class);
         if (mObservation != null) serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
         serviceIntent.putExtra(INaturalistService.TAXON_ID, taxon.optInt("id"));
         serviceIntent.putExtra(INaturalistService.ANCESTORS, new SerializableJSONArray(taxon.optJSONArray("ancestor_ids")));
-        INaturalistService.callService(getActivity(), serviceIntent);
+        INaturalistService.callService(activity, serviceIntent);
 
         if (mObservation != null && mReadOnly) {
             // Refresh the coummunity taxon in the UI after download is complete
-            getActivity().runOnUiThread(new Runnable() {
+            activity.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     if (getActivity() == null) return;
@@ -3287,12 +3304,13 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             Logger.tag(TAG).error(e);
         }
 
-        ActivityHelper.resizeList(mAnnotationsList);
-
-        if (mAnnotationsList.getAdapter().getCount() == 0) {
+        if ((mAnnotationsList.getAdapter() == null) || (mAnnotationsList.getAdapter().getCount() == 0)) {
             // No visible annotation - hide the entire section
             mAnnotationSection.setVisibility(View.GONE);
+            return;
         }
+
+        ActivityHelper.resizeList(mAnnotationsList);
     }
 
     private void resizeFavList() {

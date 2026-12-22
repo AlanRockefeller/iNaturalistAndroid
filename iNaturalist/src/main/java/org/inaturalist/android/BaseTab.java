@@ -223,6 +223,8 @@ public abstract class BaseTab extends Fragment implements ProjectsAdapter.OnLoad
     
     @Override
     public void onResume() {
+        // Stays registered while paused, so replace the one from the previous resume
+        BaseFragmentActivity.safeUnregisterReceiver(mProjectsReceiver, getActivity());
         mProjectsReceiver = new ProjectsReceiver();
         IntentFilter filter = new IntentFilter(getFilterResultName());
         Logger.tag(TAG).info("Registering " + getFilterResultName());

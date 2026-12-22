@@ -795,9 +795,16 @@ public class ObservationListActivity extends BaseFragmentActivity implements INo
         safeUnregisterReceiver(mSyncCompleteReceiver);
         safeUnregisterReceiver(mConnectivityListener);
         safeUnregisterReceiver(mRefreshUserDetailsReceiver);
-        safeUnregisterReceiver(mRefreshUserDetailsReceiver);
+        safeUnregisterReceiver(mResendConfirmationReceiver);
 
         mSyncRequested = false;
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mObservationListAdapter != null) mObservationListAdapter.close();
+        if (mObservationGridAdapter != null) mObservationGridAdapter.close();
+        super.onDestroy();
     }
 
     private void saveGridState() {

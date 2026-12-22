@@ -349,13 +349,7 @@ public class MissionsActivity extends BaseFragmentActivity {
         final Handler handler = new Handler();
         if ((mCategories.getVisibility() == View.VISIBLE) && (mCategories.getWidth() == 0)) {
             // UI not initialized yet - try later
-            handler.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    resizeMissionCategories();
-                }
-            }, 100);
-
+            ActivityHelper.whenLaidOut(mCategories, this::resizeMissionCategories);
             return;
         }
 
