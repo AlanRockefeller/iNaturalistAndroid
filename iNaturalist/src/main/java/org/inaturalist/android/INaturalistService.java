@@ -408,6 +408,7 @@ public class INaturalistService extends IntentService {
     public static final String REGISTER_EMAIL_VERIFICATION_REQUIRED = "email_verification_required";
     public static final String SYNC_CANCELED = "sync_canceled";
     public static final String SYNC_UPLOADED = "sync_uploaded";
+    public static final String SYNC_DOWNLOAD_ONLY = "sync_download_only";
     public static final String SYNC_FAILED = "sync_failed";
     public static final String FIRST_SYNC = "first_sync";
 

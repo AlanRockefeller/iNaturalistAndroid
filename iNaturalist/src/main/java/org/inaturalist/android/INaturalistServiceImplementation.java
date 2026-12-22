@@ -1561,6 +1561,7 @@ public class INaturalistServiceImplementation {
                 reply.putExtra(SYNC_CANCELED, cancelSyncRequested);
                 reply.putExtra(SYNC_FAILED, syncFailed);
                 reply.putExtra(SYNC_UPLOADED, batch.completedUpload() && !syncFailed && !cancelSyncRequested);
+                reply.putExtra(SYNC_DOWNLOAD_ONLY, action.equals(ACTION_PULL_OBSERVATIONS));
                 reply.putExtra(FIRST_SYNC, action.equals(ACTION_FIRST_SYNC));
                 reply.putExtra(SYNC_ERRORS, mResponseErrors != null ? mResponseErrors.toString() : null);
                 LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);

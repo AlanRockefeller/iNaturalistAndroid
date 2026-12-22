@@ -264,8 +264,10 @@ public class ObservationListActivity extends BaseFragmentActivity implements INo
                         Logger.tag(TAG).error(e);
                     }
 
-                    // Only recheck after progress. Skipped drafts must not spin an empty sync.
-                    if (intent.getBooleanExtra(INaturalistService.SYNC_UPLOADED, false)) {
+                    // Only recheck after progress. Skipped drafts must not spin an empty sync. A download doesn't
+                    // try to upload at all, so something saved in the meantime is still waiting.
+                    if (intent.getBooleanExtra(INaturalistService.SYNC_UPLOADED, false)
+                            || intent.getBooleanExtra(INaturalistService.SYNC_DOWNLOAD_ONLY, false)) {
                         triggerSyncIfNeeded();
                     }
                 }
