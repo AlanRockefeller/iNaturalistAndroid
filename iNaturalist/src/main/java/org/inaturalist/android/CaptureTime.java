@@ -84,6 +84,23 @@ final class CaptureTime {
         return TimeZone.getDefault(); // legacy display only
     }
 
+    // As above, for a reading whose instant is known. Synced observations could lose their zone, but the
+    // reading and the instant still give the offset. It is zero for unzoned readings, which are kept in UTC.
+    static TimeZone clock(String text, String id, Timestamp instant) {
+        if (id == null && instant != null && text != null && text.matches("....-..-..T..:..:..")) {
+            try {
+                SimpleDateFormat utc = new SimpleDateFormat(ISO, Locale.US);
+                utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+                long minutes = Math.round((utc.parse(text).getTime() - instant.getTime()) / 60000.0);
+                if (minutes != 0 && minutes % 15 == 0 && Math.abs(minutes) <= 14 * 60) {
+                    return TimeZone.getTimeZone(String.format(Locale.US, "GMT%s%02d:%02d",
+                            minutes < 0 ? "-" : "+", Math.abs(minutes) / 60, Math.abs(minutes) % 60));
+                }
+            } catch (ParseException ignored) { /* Use the general rule. */ }
+        }
+        return clock(text, id);
+    }
+
     static CaptureTime resolve(String wall, String explicit, String id) throws ParseException {
         if (!wall.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"))
             throw new ParseException("Invalid capture date", 0);

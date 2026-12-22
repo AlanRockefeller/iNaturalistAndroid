@@ -78,6 +78,11 @@ android.os.TransactionTooLargeException: data parcel size 529972 bytes
 The next screen now receives the plain fields, photos, sounds, taxon and observer. It never
 used the identifications, comments and faves.
 
+**A species page for a large genus.** Opening its observations in Explore passed the whole taxon,
+including every child taxon. *Inocybe* has 945 of them. That hand-off measured 996,636 bytes, and
+Android closed `v1.38.8-idtest.2` when the button was tapped. Child and parent taxa are now left out.
+The Compare screen and the Data Quality screen are limited in the same way.
+
 **Memory that was never released.** Every observation and species page stayed in memory for the
 rest of the session. There were three main causes.
 
@@ -115,7 +120,8 @@ its comments and identifications do not appear while offline.
 4. Check that Back returns to the same observation and the viewer stays in the same process.
    Check again after a screen recreation, including returning from an outstanding ID request.
 5. Tap Add ID on an observation with more than 20 identifications. The suggestions should open.
-6. Separately, when making a genuine identification, verify it appears exactly once on the
+6. Open the species page of a large genus such as *Inocybe* and tap View Observations. Explore should open.
+7. Separately, when making a genuine identification, verify it appears exactly once on the
    intended observation on the website. Check an interrupted request before retrying.
 
 For a local diagnostic run, compare the PID and memory samples and filter the crash log.

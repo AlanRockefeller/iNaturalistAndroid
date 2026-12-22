@@ -413,6 +413,8 @@ public class Observation implements BaseColumns, Serializable {
         this.observed_on_string = o.getString("observed_on_string");
         this.observed_on_string_was = this.observed_on_string;
         this.time_zone = o.getString("time_zone");
+        // The API names the zone of the observation time differently from the field we upload
+        if ((this.time_zone == null) && (o.getString("time_observed_at") != null)) this.time_zone = o.getString("observed_time_zone");
         this.time_zone_was = this.time_zone;
         this.license = o.getString("license_code");
         if (this.license != null) this.license = this.license.toLowerCase();
@@ -606,7 +608,7 @@ public class Observation implements BaseColumns, Serializable {
 
     java.util.TimeZone captureClock() {
         return CaptureTime.clock(observed_on_string,
-                CaptureTime.iana(time_zone, INaturalistService.TIMEZONE_ID_TO_INAT_TIMEZONE));
+                CaptureTime.iana(time_zone, INaturalistService.TIMEZONE_ID_TO_INAT_TIMEZONE), time_observed_at);
     }
 
     public JSONObject toJSONObject() {
@@ -751,7 +753,8 @@ public class Observation implements BaseColumns, Serializable {
             this.longitude = observation.longitude;
             this.observed_on = observation.observed_on;
             this.observed_on_string = observation.observed_on_string;
-            this.time_zone = observation.time_zone;
+            // Don't lose the zone of a time we still have because a reply didn't mention it
+            if ((observation.time_zone != null) || (observation.time_observed_at == null)) this.time_zone = observation.time_zone;
             this.license = observation.license;
             this.out_of_range = observation.out_of_range;
             this.captive = observation.captive;
@@ -796,7 +799,7 @@ public class Observation implements BaseColumns, Serializable {
             if ((this.longitude == null) && (observation.longitude != null)) { this.longitude = observation.longitude; isModified = true; }
             if ((this.observed_on == null) && (observation.observed_on != null)) { this.observed_on = observation.observed_on; isModified = true; }
             if ((this.observed_on_string == null) && (observation.observed_on_string != null)) { this.observed_on_string = observation.observed_on_string; isModified = true; }
-            if ((this.time_zone == null) && (observation.time_zone != null)) { this.time_zone = observation.time_zone; isModified = true; }
+            if ((this.time_zone == null) && (observation.time_zone != null) && areFieldsEqual(this.observed_on_string, observation.observed_on_string)) { this.time_zone = observation.time_zone; isModified = true; }
             if ((this.license == null) && (observation.license != null)) { this.license = observation.license; isModified = true; }
             if ((this.out_of_range == null) && (observation.out_of_range != null)) { this.out_of_range = observation.out_of_range; isModified = true; }
             if ((this.captive == null) && (observation.captive != null)) { this.captive = observation.captive; isModified = true; }

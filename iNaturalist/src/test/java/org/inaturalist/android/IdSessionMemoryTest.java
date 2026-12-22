@@ -4,6 +4,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -74,6 +79,51 @@ public class IdSessionMemoryTest {
         assertNull(ObservationUtils.getObservationForIntent((String) null));
         assertNull(ObservationUtils.getObservationForIntent((JSONObject) null));
         assertNull(ObservationUtils.getObservationForIntent("not json"));
+    }
+
+    @Test public void taxonForIntentDropsTheListsThatGrow() throws Exception {
+        JSONArray children = new JSONArray();
+        for (int i = 0; i < 1000; i++) {
+            children.put(new JSONObject().put("id", i).put("default_photo", new JSONObject().put("square_url", "https://example.org/photos/" + i + "/square.jpg")));
+        }
+        JSONObject genus = new JSONObject()
+                .put("id", 58679)
+                .put("name", "Inocybe")
+                .put("rank_level", 20)
+                .put("default_photo", new JSONObject().put("square_url", "square.jpg"))
+                .put("taxon_photos", new JSONArray().put(new JSONObject().put("photo", new JSONObject().put("id", 7))))
+                .put("ancestors", new JSONArray().put(new JSONObject().put("id", 1)))
+                .put("children", children);
+
+        JSONObject passed = ObservationUtils.getTaxonForIntent(genus);
+        assertTrue(genus.toString().length() > 50_000);
+        assertTrue(passed.toString().length() < 1_000);
+        assertEquals(58679, passed.getInt("id"));
+        assertEquals("Inocybe", passed.getString("name"));
+        assertEquals("square.jpg", passed.getJSONObject("default_photo").getString("square_url"));
+        assertEquals(1, passed.getJSONArray("taxon_photos").length());
+        // The screen that is open still needs its own list
+        assertEquals(1000, genus.getJSONArray("children").length());
+        assertNull(ObservationUtils.getTaxonForIntent(null));
+
+        // What the species page hands to Explore
+        ExploreSearchFilters filters = new ExploreSearchFilters();
+        filters.taxon = genus;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        new ObjectOutputStream(bytes).writeObject(filters);
+        assertTrue(bytes.size() < 5_000);
+        ExploreSearchFilters received = (ExploreSearchFilters) new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray())).readObject();
+        assertEquals("Inocybe", received.taxon.getString("name"));
+    }
+
+    @Test public void onlyVotesOnTheIdArePassedToDataQuality() throws Exception {
+        JSONArray votes = new JSONArray()
+                .put(new JSONObject().put("id", 1).put("vote_scope", JSONObject.NULL))
+                .put(new JSONObject().put("id", 2).put("vote_scope", "needs_id"))
+                .put(new JSONObject().put("id", 3));
+        assertEquals(1, ObservationUtils.getNeedsIdVotes(votes).length());
+        assertEquals(2, ObservationUtils.getNeedsIdVotes(votes).getJSONObject(0).getInt("id"));
+        assertEquals(0, ObservationUtils.getNeedsIdVotes(null).length());
     }
 
     @Test public void savedStateIsOnlyDroppedForScreensThatCannotComeBack() {

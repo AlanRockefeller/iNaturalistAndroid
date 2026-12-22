@@ -471,7 +471,7 @@ public class ImageUtils {
                 // The Smooth rescale library has issues with Older Android versions (causes crashes) - use
                 // built-in Android resizing + it has not 16kb page alignment, which is mandatory
                 // for Android 15+
-                resizedBitmap = Bitmap.createScaledBitmap(resizedBitmap, newWidth, newHeight, !noLanczos);
+                resizedBitmap = Bitmap.createScaledBitmap(resizedBitmap, newWidth, newHeight, true);
             }
 
             if (resizedBitmap == null) {

@@ -18,6 +18,9 @@ public class ObservationUtils {
 
     private static final String[] PROJECT_LISTS = { "project_observations", "non_traditional_projects" };
 
+    // The parts of a taxon that grow with the size of the group
+    private static final Set<String> TAXON_LISTS = new HashSet<>(Arrays.asList("children", "ancestors", "listed_taxa", "conservation_statuses"));
+
     public static BetterJSONObject getMinimalIdentificationResults(BetterJSONObject results, String username) {
         if (results == null) return null;
 
@@ -266,6 +269,37 @@ public class ObservationUtils {
             Logger.tag(TAG).error(e);
             return null;
         }
+    }
+
+    /**
+     * Returns a copy of a taxon to hand to another screen. A large genus lists every child taxon with
+     * its photo, which can take the Intent past the size at which Android kills the app.
+     */
+    public static JSONObject getTaxonForIntent(JSONObject taxon) {
+        if (taxon == null) return null;
+
+        JSONObject result = new JSONObject();
+        Iterator<String> keys = taxon.keys();
+        try {
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (!TAXON_LISTS.contains(key)) result.put(key, taxon.opt(key));
+            }
+        } catch (JSONException e) {
+            Logger.tag(TAG).error(e);
+        }
+
+        return result;
+    }
+
+    /** Returns only the votes on whether the ID can be improved. The rest are faves, which can be thousands. */
+    public static JSONArray getNeedsIdVotes(JSONArray votes) {
+        JSONArray result = new JSONArray();
+        for (int i = 0; (votes != null) && (i < votes.length()); i++) {
+            JSONObject vote = votes.optJSONObject(i);
+            if ((vote != null) && vote.optString("vote_scope").equals("needs_id")) result.put(vote);
+        }
+        return result;
     }
 
     // Returns a minimal version of an identification JSON (used to lower memory usage)

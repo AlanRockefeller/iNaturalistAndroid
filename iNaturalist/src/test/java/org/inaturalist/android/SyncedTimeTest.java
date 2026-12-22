@@ -1,0 +1,85 @@
+package org.inaturalist.android;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.sql.Timestamp;
+import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.util.TimeZone;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+
+/** An observation must show the same time after a sync as before it. */
+public class SyncedTimeTest {
+    private static final String WALL = "2026-12-20T14:00:00";
+    private static final Timestamp INSTANT = at("2026-12-20T22:00:00Z");
+
+    private static Timestamp at(String utc) {
+        return new Timestamp(Instant.parse(utc).toEpochMilli());
+    }
+
+    private static JSONObject reply() throws Exception {
+        return new JSONObject()
+                .put("id", 42)
+                .put("observed_on_string", WALL)
+                .put("time_observed_at", "2026-12-20T14:00:00-08:00")
+                .put("observed_time_zone", "America/Los_Angeles")
+                .put("updated_at", "2026-12-21T10:00:00-08:00");
+    }
+
+    private static Observation downloaded(JSONObject json) {
+        return new Observation(new BetterJSONObject(json));
+    }
+
+    private static String shown(TimeZone zone, Timestamp instant) {
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+        format.setTimeZone(zone);
+        return format.format(instant);
+    }
+
+    @Test public void downloadedObservationKeepsItsZone() throws Exception {
+        Observation observation = downloaded(reply());
+        assertEquals("America/Los_Angeles", observation.time_zone);
+        assertEquals("2026-12-20 14:00", shown(observation.captureClock(), INSTANT));
+    }
+
+    @Test public void dateWithoutTimeHasNoZone() throws Exception {
+        JSONObject json = reply().put("observed_on_string", "2026-12-20");
+        json.remove("time_observed_at");
+        assertNull(downloaded(json).time_zone);
+    }
+
+    @Test public void newerServerCopyDoesNotEraseTheZone() throws Exception {
+        Observation local = downloaded(reply());
+        local._updated_at = new Timestamp(0);
+        JSONObject json = reply();
+        json.remove("observed_time_zone");
+        local.merge(downloaded(json));
+        assertEquals("America/Los_Angeles", local.time_zone);
+    }
+
+    @Test public void serverZoneIsNotAppliedToALocallyEditedTime() throws Exception {
+        Observation local = downloaded(reply());
+        local._updated_at = at("2026-12-22T00:00:00Z");
+        local.time_zone = null;
+        local.observed_on_string = "2026-12-20T09:30:00";
+        local.merge(downloaded(reply()));
+        assertNull(local.time_zone);
+
+        // Same reading as on the server: the lost zone is restored
+        local.observed_on_string = WALL;
+        local.merge(downloaded(reply()));
+        assertEquals("America/Los_Angeles", local.time_zone);
+    }
+
+    @Test public void lostZoneIsRecoveredFromTheInstant() {
+        assertEquals("2026-12-20 14:00", shown(CaptureTime.clock(WALL, null, INSTANT), INSTANT));
+        Timestamp nepal = at("2026-12-20T08:15:00Z");
+        assertEquals("2026-12-20 14:00", shown(CaptureTime.clock(WALL, null, nepal), nepal));
+        // Readings without a known zone are kept in UTC
+        Timestamp unzoned = at("2026-12-20T14:00:00Z");
+        assertEquals("2026-12-20 14:00", shown(CaptureTime.clock(WALL, null, unzoned), unzoned));
+    }
+}

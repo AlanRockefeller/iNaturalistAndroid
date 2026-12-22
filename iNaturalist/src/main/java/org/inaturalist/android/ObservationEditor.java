@@ -2311,7 +2311,7 @@ public class ObservationEditor extends Fragment {
     }
 
     private TimeZone clock() {
-        return CaptureTime.clock(mObservation.observed_on_string, region());
+        return CaptureTime.clock(mObservation.observed_on_string, region(), mObservation.time_observed_at);
     }
 
     private String displayDate(Timestamp stamp) {

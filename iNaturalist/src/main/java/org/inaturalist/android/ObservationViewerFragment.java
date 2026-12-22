@@ -3823,7 +3823,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
         try {
             minimaldObs.put("id", observation.optInt("id"));
-            if (observation.has("votes") && !observation.isNull("votes")) minimaldObs.put("votes", observation.optJSONArray("votes"));
+            if (observation.has("votes") && !observation.isNull("votes")) minimaldObs.put("votes", ObservationUtils.getNeedsIdVotes(observation.optJSONArray("votes")));
             if (observation.has("observed_on") && !observation.isNull("observed_on")) minimaldObs.put("observed_on", observation.optString("observed_on"));
             if (observation.has("location") && !observation.isNull("location")) minimaldObs.put("location", observation.optString("location"));
             if (observation.has("photos") && !observation.isNull("photos")) {
