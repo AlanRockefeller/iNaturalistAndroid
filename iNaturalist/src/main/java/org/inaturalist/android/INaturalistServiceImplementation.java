@@ -6370,6 +6370,10 @@ public class INaturalistServiceImplementation {
                     // sync at time so we won't update the remote servers later on (since we won't
                     // accidentally consider this an updated record)
                     cv.put(Observation._SYNCED_AT, System.currentTimeMillis());
+                } else {
+                    // Only details missing here were filled in from the server. That is not an edit to upload,
+                    // and an edit that is still waiting must stay so.
+                    cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
                 }
 
                 // Add any new photos that were added remotely

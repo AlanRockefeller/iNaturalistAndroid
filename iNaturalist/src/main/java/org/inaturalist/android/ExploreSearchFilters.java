@@ -122,7 +122,7 @@ public class ExploreSearchFilters implements Serializable {
     }
 
     private void writeObject(ObjectOutputStream oos) throws IOException {
-        taxonJson = taxon != null ? taxon.toString() : null;
+        taxonJson = taxon != null ? ObservationUtils.getTaxonForIntent(taxon).toString() : null;
         placeJson = place != null ? place.toString() : null;
         projectJson = project != null ? project.toString() : null;
         userJson = user != null ? user.toString() : null;

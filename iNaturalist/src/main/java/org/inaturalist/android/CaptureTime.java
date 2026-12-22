@@ -84,6 +84,46 @@ final class CaptureTime {
         return TimeZone.getDefault(); // legacy display only
     }
 
+    // As above, for a reading whose instant is known. Synced observations could lose their zone, but the
+    // reading and the instant still give the offset. It is zero for unzoned readings, which are kept in UTC.
+    static TimeZone clock(String text, String id, Timestamp instant) {
+        if (id == null && instant != null && text != null && text.matches("....-..-..T..:..:..")) {
+            try {
+                SimpleDateFormat utc = new SimpleDateFormat(ISO, Locale.US);
+                utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+                long minutes = Math.round((utc.parse(text).getTime() - instant.getTime()) / 60000.0);
+                if (minutes != 0 && minutes % 15 == 0 && Math.abs(minutes) <= 14 * 60) {
+                    return TimeZone.getTimeZone(String.format(Locale.US, "GMT%s%02d:%02d",
+                            minutes < 0 ? "-" : "+", Math.abs(minutes) / 60, Math.abs(minutes) % 60));
+                }
+            } catch (ParseException ignored) { /* Use the general rule. */ }
+        }
+        return clock(text, id);
+    }
+
+    // Java silently replaces a name that this phone doesn't know with GMT.
+    static boolean known(String id) {
+        return id != null && ("GMT".equals(id) || !"GMT".equals(TimeZone.getTimeZone(id).getID()));
+    }
+
+    // The offset to keep when the user corrects a reading. A camera clock can disagree with the zone of
+    // the place, and the corrected reading is still by that clock. If they agree, the zone decides, since
+    // another date can have a different DST offset.
+    static String keptOffset(String text, String id, Timestamp instant) {
+        String explicit = offset(text);
+        if (explicit == null || id == null) return explicit;
+        if (instant == null) return null;
+        int camera = TimeZone.getTimeZone("GMT" + explicit).getOffset(instant.getTime());
+        return camera == TimeZone.getTimeZone(id).getOffset(instant.getTime()) ? null : explicit;
+    }
+
+    // The offset of a reading that lost its zone, or null if it has one or never had a zone.
+    static String recoveredOffset(String text, Timestamp instant) {
+        if (instant == null || offset(text) != null) return null;
+        String id = clock(text, null, instant).getID();
+        return id.startsWith("GMT") ? offset(id) : null;
+    }
+
     static CaptureTime resolve(String wall, String explicit, String id) throws ParseException {
         if (!wall.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"))
             throw new ParseException("Invalid capture date", 0);

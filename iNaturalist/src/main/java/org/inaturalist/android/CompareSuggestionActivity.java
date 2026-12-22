@@ -443,7 +443,7 @@ public class CompareSuggestionActivity extends AppCompatActivity {
                 // Show full screen view of the taxon photos
                 Intent intent = new Intent(CompareSuggestionActivity.this, ObservationPhotosViewer.class);
                 intent.putExtra(ObservationPhotosViewer.CURRENT_PHOTO_INDEX, mTaxonPhotosViewPager.getCurrentItem());
-                intent.putExtra(ObservationPhotosViewer.OBSERVATION, taxon.toString());
+                intent.putExtra(ObservationPhotosViewer.OBSERVATION, ObservationUtils.getTaxonForIntent(taxon).toString());
                 intent.putExtra(ObservationPhotosViewer.IS_TAXON, true);
                 startActivity(intent);
             }
@@ -462,7 +462,7 @@ public class CompareSuggestionActivity extends AppCompatActivity {
             public void onClick(View v) {
                 // Show taxon details screen
                 Intent intent = new Intent(CompareSuggestionActivity.this, TaxonActivity.class);
-                intent.putExtra(TaxonActivity.TAXON, new BetterJSONObject(taxon));
+                intent.putExtra(TaxonActivity.TAXON, new BetterJSONObject(ObservationUtils.getTaxonForIntent(taxon)));
                 intent.putExtra(TaxonActivity.DOWNLOAD_TAXON, true);
                 intent.putExtra(TaxonActivity.TAXON_SUGGESTION, TaxonActivity.TAXON_SUGGESTION_COMPARE_AND_SELECT);
                 if (mObservation != null) {
