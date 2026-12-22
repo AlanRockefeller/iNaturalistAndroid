@@ -2006,13 +2006,14 @@ public class INaturalistServiceImplementation {
             try {
                 Logger.tag(TAG).debug("syncObservations: Syncing " + observation._id + ": " + observation.toString());
 
-                if ((observation._synced_at == null) || ((observation._updated_at != null) && (observation._updated_at.after(observation._synced_at))) || (observation.id == null)) {
+                boolean observationUploaded = (observation._synced_at == null) || ((observation._updated_at != null) && (observation._updated_at.after(observation._synced_at))) || (observation.id == null);
+                if (observationUploaded) {
                     postObservation(observation);
                     increaseProgressForObservation(observation);
                 }
                 Logger.tag(TAG).debug("syncObservations: Finished Syncing " + observation._id + " - now uploading photos");
 
-                postPhotos(observation);
+                boolean photosUploaded = postPhotos(observation);
                 Logger.tag(TAG).debug("syncObservations: Finished uploading photos " + observation._id);
                 deleteObservationPhotos(observation); // Delete locally-removed observation photos
 
@@ -2022,7 +2023,8 @@ public class INaturalistServiceImplementation {
 
                 syncObservationFields(observation);
                 postProjectObservations(observation);
-                batch.uploadedItem();
+                // A photo that the server refused stays waiting. Reporting it as uploaded would start another sync.
+                if (observationUploaded || photosUploaded) batch.uploadedItem();
                 Logger.tag(TAG).debug("syncObservations: Finished delete photos, obs fields and project obs - " + observation._id);
             } catch (SyncFailedException exc) {
                 batch.failedItem();
@@ -3693,10 +3695,12 @@ public class INaturalistServiceImplementation {
         }
     }
 
+    /** Returns false if the server refused changes to photos (those are skipped), and nothing else was uploaded. */
     private boolean postPhotos(Observation observation) throws AuthenticationException, CancelSyncException, SyncFailedException {
         Integer observationId = observation.id;
         ObservationPhoto op;
         int createdCount = 0;
+        boolean skipped = false;
         ContentValues cv;
 
         Logger.tag(TAG).debug("postPhotos: " + observationId + ":" + observation);
@@ -3779,6 +3783,7 @@ public class INaturalistServiceImplementation {
                         } else {
                             // Sepcial handling for bug #1055 - don't fail the entire syncing, just skip this one
                             Logger.tag(TAG).debug("postPhotos: Skipping to next photo");
+                            skipped = true;
                             c.moveToNext();
 
                             // Set errors for this obs - to notify the user that we couldn't upload the obs photos
@@ -3834,7 +3839,7 @@ public class INaturalistServiceImplementation {
         Logger.tag(TAG).debug("postPhotos: New photos: " + c.getCount());
         if (c.getCount() == 0) {
             c.close();
-            return true;
+            return !skipped || createdCount > 0;
         }
 
         checkForCancelSync();
@@ -3948,7 +3953,7 @@ public class INaturalistServiceImplementation {
 
         if (currentCount == 0) {
             // Sync completed successfully
-            return true;
+            return !skipped || createdCount > 0;
         } else {
             // Sync failed
             throw new SyncFailedException();
@@ -6417,6 +6422,7 @@ public class INaturalistServiceImplementation {
                     List<ObservationPhoto> copies = ObservationPhoto.findCopies(localPhotos, photo);
                     if (!copies.isEmpty()) {
                         ObservationPhoto localPhoto = copies.get(0);
+                        boolean uploadPending = ObservationPhoto.mergeCopiesFromServer(copies, photo);
 
                         // Earlier versions added a photo again if the reply to its upload got lost. Remove the extra
                         // row here only: both rows stand for the one photo on the server. Rows that the user
@@ -6428,14 +6434,13 @@ public class INaturalistServiceImplementation {
                         }
 
                         Logger.tag(TAG).debug("syncJson: photo " + photo.id + " has already been added");
-                        boolean positionPending = localPhoto.mergeFromServer(photo);
                         Logger.tag(TAG).debug("syncJson: merged: " + localPhoto.isDirty() + ":" + localPhoto);
-                        if (localPhoto.isDirty()) {
+                        if (localPhoto.isDirty() || uploadPending) {
                             ContentValues opcv = localPhoto.getContentValues();
                             Logger.tag(TAG).debug("syncJson: Setting _SYNCED_AT - " + localPhoto.id + ":" + localPhoto._id + ":" + localPhoto._observation_id + ":" + localPhoto.observation_id + ":" + opcv);
                             long now = System.currentTimeMillis();
                             opcv.put(ObservationPhoto._SYNCED_AT, now);
-                            if (positionPending) {
+                            if (uploadPending) {
                                 // Later than the sync time, so that postPhotos still uploads it
                                 opcv.put(ObservationPhoto._UPDATED_AT, now + 1);
                                 opcv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);

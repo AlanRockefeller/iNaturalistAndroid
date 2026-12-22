@@ -112,10 +112,10 @@ public class ObservationEditorSlider extends AppCompatActivity {
             Uri uri = getIntent().getData();
             mLastPosition = ObservationUtils.findRow(mCursor, Observation._ID, Long.parseLong(uri.getLastPathSegment()));
             if (mLastPosition == -1) {
-                // Not in the list, e.g. saved under a previous username: open it on its own, never another one
+                // Not in the list: open it on its own, never another one
                 Logger.tag(TAG).error("Observation is not in the list: " + uri);
                 mCursor.close();
-                mCursor = getContentResolver().query(uri, Observation.PROJECTION, "is_deleted = 0 OR is_deleted IS NULL", null, null);
+                mCursor = ObservationUtils.querySingle(getContentResolver(), Observation._ID, Long.parseLong(uri.getLastPathSegment()), login);
                 mLastPosition = 0;
             }
         }

@@ -228,12 +228,11 @@ public class ObservationViewerSlider extends AppCompatActivity {
                 // Find initial position according to the URI the activity was launched with
                 mLastPosition = isExternalId ? getObsPosition(obsId, true) : getObsPosition(getIntent().getData());
                 if (mLastPosition == -1) {
-                    // Not in the list, e.g. saved under a previous username: show it on its own, never another one
+                    // Not in the list: show it on its own, never another one
                     Logger.tag(TAG).error("Observation is not in the list: " + uri + "; " + obsId);
                     String column = isExternalId ? Observation.ID : Observation._ID;
                     mCursor.close();
-                    mCursor = getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
-                            column + " = ? AND (is_deleted = 0 OR is_deleted IS NULL)", new String[]{String.valueOf(obsId)}, Observation.DEFAULT_SORT_ORDER);
+                    mCursor = ObservationUtils.querySingle(getContentResolver(), column, obsId, currentUser);
                     mLastPosition = 0;
                     mNoMoreObsLeft = true;
                 }

@@ -5,6 +5,7 @@ import android.database.Cursor;
 import org.junit.Test;
 
 import java.lang.reflect.Proxy;
+import java.sql.Timestamp;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -90,6 +91,49 @@ public class SavedObservationTest {
         known.position = 0;
         assertFalse(known.mergeFromServer(remote));
         assertEquals(Integer.valueOf(1), known.position);
+    }
+
+    private static ObservationPhoto waiting(int position, String license) {
+        ObservationPhoto photo = photo(50, "ab-1");
+        photo.position = position;
+        photo.license = license;
+        photo._synced_at = new Timestamp(1000);
+        photo._updated_at = new Timestamp(1001);
+        return photo;
+    }
+
+    @Test public void changesStillToBeUploadedSurviveAnotherDownload() {
+        ObservationPhoto remote = photo(50, "ab-1");
+        remote.position = 1;
+        remote.license = "cc-by";
+
+        ObservationPhoto changed = waiting(0, "cc0");
+        assertTrue(changed.mergeFromServer(remote));
+        assertEquals(Integer.valueOf(0), changed.position);
+        assertEquals("cc0", changed.license);
+
+        ObservationPhoto uploaded = waiting(0, "cc0");
+        uploaded._updated_at = uploaded._synced_at;
+        assertFalse(uploaded.mergeFromServer(remote));
+        assertEquals(Integer.valueOf(1), uploaded.position);
+        assertEquals("cc-by", uploaded.license);
+    }
+
+    @Test public void theCopyThatStaysTakesOverAWaitingChange() {
+        ObservationPhoto remote = photo(50, "ab-1");
+        remote.position = 1;
+        ObservationPhoto kept = photo(50, "ab-1");
+        kept.position = 1;
+
+        assertTrue(ObservationPhoto.mergeCopiesFromServer(Arrays.asList(kept, waiting(0, "cc0")), remote));
+        assertEquals(Integer.valueOf(0), kept.position);
+        assertEquals("cc0", kept.license);
+
+        ObservationPhoto deleted = waiting(0, "cc0");
+        deleted.is_deleted = true;
+        kept.position = 1;
+        assertFalse(ObservationPhoto.mergeCopiesFromServer(Arrays.asList(kept, deleted), remote));
+        assertEquals(Integer.valueOf(1), kept.position);
     }
 
     @Test public void aCopyTheUserDeletedIsNotTheOneToKeep() {

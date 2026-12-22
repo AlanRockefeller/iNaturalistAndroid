@@ -304,16 +304,46 @@ public class ObservationPhoto implements BaseColumns, Serializable {
         return copies;
     }
 
+    /** Whether the user changed this uploaded photo (its position or license) and that isn't uploaded yet. */
+    boolean hasPendingEdit() {
+        return id != null && id != 0 && _synced_at != null && _updated_at != null && _updated_at.after(_synced_at);
+    }
+
     /**
-     * Takes over the server's copy of this photo. If its ID was not known here yet, a position the user chose
-     * since the upload is kept. Returns whether that position still has to be uploaded.
+     * Takes over the server's copy of this photo, except for what the user changed here and still has to be
+     * uploaded. If its ID was not known here yet, that is a position chosen since the upload.
+     * Returns whether there is still something to upload.
      */
     boolean mergeFromServer(ObservationPhoto remote) {
-        Integer chosenPosition = (id == null || id == 0) ? position : null;
+        boolean pendingEdit = hasPendingEdit();
+        boolean idWasUnknown = id == null || id == 0;
+        Integer chosenPosition = position;
+        String chosenLicense = license;
         merge(remote, true);
-        if (chosenPosition == null || chosenPosition.equals(remote.position)) return false;
+        if (pendingEdit) {
+            position = chosenPosition;
+            license = chosenLicense;
+            return true;
+        }
+        if (!idWasUnknown || chosenPosition == null || chosenPosition.equals(remote.position)) return false;
         position = chosenPosition;
         return true;
+    }
+
+    /**
+     * Same, for a photo with several rows here (see findCopies). The first one stays, and takes over a change
+     * that is only waiting in one of the others. Returns whether there is still something to upload.
+     */
+    static boolean mergeCopiesFromServer(List<ObservationPhoto> copies, ObservationPhoto remote) {
+        ObservationPhoto kept = copies.get(0);
+        if (kept.mergeFromServer(remote)) return true;
+        for (ObservationPhoto extra : copies.subList(1, copies.size())) {
+            if (Boolean.TRUE.equals(extra.is_deleted) || !extra.hasPendingEdit()) continue;
+            kept.position = extra.position;
+            kept.license = extra.license;
+            return true;
+        }
+        return false;
     }
 
     public void merge(ObservationPhoto observation_photo) {

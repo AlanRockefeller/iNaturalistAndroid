@@ -3530,6 +3530,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         int index = replacedPhoto.second.intValue();
                         Uri photoUri = replacedPhoto.first;
 
+                        // Edited and then deleted: the original is deleted below, so don't save the edit
+                        if (index == deletePhotoIndex) continue;
+
                         // Add the new photo first: the old one may only go once its replacement is saved
                         Uri createdUri = createObservationPhotoForPhoto(photoUri, index, false);
                         if (createdUri == null) {

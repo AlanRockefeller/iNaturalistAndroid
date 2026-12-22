@@ -2931,6 +2931,9 @@ public class ObservationEditor extends Fragment {
                         int index = replacedPhoto.second.intValue();
                         Uri photoUri = replacedPhoto.first;
 
+                        // Edited and then deleted: the original is deleted below, so don't save the edit
+                        if (index == deletePhotoIndex) continue;
+
                         // Delete old photo
                         Cursor c = getActivity().getContentResolver().query(ObservationPhoto.CONTENT_URI,
                                 ObservationPhoto.PROJECTION,
