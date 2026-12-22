@@ -182,6 +182,8 @@ public class ObservationEditor extends Fragment {
     @State public boolean mChoseNewSound = false;
     @State public boolean mCameraPhotoTaken = false;
     private List<Uri> mSharePhotos = null;
+    /** How many of mSharePhotos are done. Android can close this screen while another one is open, and hands over the same files again. */
+    @State public int mSharedImported = 0;
 
     @State public HashMap<Integer, Integer> mOriginalPhotoPositions = null;
 
@@ -1100,7 +1102,10 @@ public class ObservationEditor extends Fragment {
         if (intent != null) {
             mObsJson = intent.getStringExtra(OBSERVATION_JSON);
 
-            String taxonJson = (String) mApp.getServiceResult(TAXON);
+            // The pager also builds the observations before and after this one. The species belongs to the one that was opened.
+            Uri openedUri = intent.getData();
+            boolean isOpenedObservation = (openedUri == null) || openedUri.toString().equals(getArguments().getString(OBS_URI));
+            String taxonJson = isOpenedObservation ? (String) mApp.getServiceResult(TAXON) : null;
             if (taxonJson != null) {
                 BetterJSONObject taxon = new BetterJSONObject(taxonJson);
                 JSONObject idPhoto = taxon.getJSONObject("default_photo");
@@ -1237,13 +1242,7 @@ public class ObservationEditor extends Fragment {
                 mApp.requestExternalStoragePermission(getActivity(), new INaturalistApp.OnRequestPermissionResult() {
                     @Override
                     public void onPermissionGranted() {
-                        if (!mSharedAudio) {
-                            // Images shared
-                            importPhotos(mSharePhotos, true);
-                        } else {
-                            // Sounds shared
-                            importSounds(mSharePhotos);
-                        }
+                        importShared();
                     }
 
                     @Override
@@ -1265,13 +1264,7 @@ public class ObservationEditor extends Fragment {
                 });
                 return mRootView;
             } else {
-                if (!mSharedAudio) {
-                    // Images shared
-                    importPhotos(mSharePhotos, true);
-                } else {
-                    // Sounds shared
-                    importSounds(mSharePhotos);
-                }
+                importShared();
             }
         }
 
@@ -2933,9 +2926,13 @@ public class ObservationEditor extends Fragment {
                         replacedPhotos.add(new Pair<Uri, Long>(Uri.parse(innerParts[0]), Long.valueOf(innerParts[1])));
                     }
 
+                    boolean failedReplacing = false;
                     for (Pair<Uri, Long> replacedPhoto : replacedPhotos) {
                         int index = replacedPhoto.second.intValue();
                         Uri photoUri = replacedPhoto.first;
+
+                        // Edited and then deleted: the original is deleted below, so don't save the edit
+                        if (index == deletePhotoIndex) continue;
 
                         // Delete old photo
                         Cursor c = getActivity().getContentResolver().query(ObservationPhoto.CONTENT_URI,
@@ -2946,7 +2943,6 @@ public class ObservationEditor extends Fragment {
                         ObservationPhoto op;
                         if (c.getCount() > 0) {
                             op = new ObservationPhoto(c);
-                            mPhotosRemoved.add(op);
                             c.close();
                         } else {
                             Logger.tag(TAG).error("Failed to find old photo: " + index);
@@ -2954,21 +2950,29 @@ public class ObservationEditor extends Fragment {
                             continue;
                         }
 
+                        // Add the new photo first: the old one may only go once its replacement is saved
+                        Uri createdUri = createObservationPhotoForPhoto(photoUri, index, false);
+                        if (createdUri == null) {
+                            Logger.tag(TAG).error("Failed to save the edited photo, keeping the old one: " + op);
+                            failedReplacing = true;
+                            continue;
+                        }
+                        if (mPhotosAndSoundsAdded != null) {
+                            mPhotosAndSoundsAdded.add(createdUri.toString());
+                        }
+
                         // Mark photo as deleted
+                        mPhotosRemoved.add(op);
                         ContentValues cv = new ContentValues();
                         cv.put(ObservationPhoto.IS_DELETED, 1);
                         Logger.tag(TAG).debug(String.format("Marking photo for deletion: %s", op.toString()));
                         getActivity().getContentResolver().update(op.getUri(), cv, null, null);
 
-                        // Add new photo instead
-                        Uri createdUri = createObservationPhotoForPhoto(photoUri, index, false);
-                        if ((mPhotosAndSoundsAdded != null) && (createdUri != null)) {
-                            mPhotosAndSoundsAdded.add(createdUri.toString());
-                        }
                         mCameraPhotos.add(photoUri.getPath());
                     }
 
                     updateImagesAndSounds();
+                    if (failedReplacing) mHelper.alert(getString(R.string.couldnt_save_edited_photo));
                 }
 
                 if (setFirstPhotoIndex > -1) {
@@ -3160,7 +3164,7 @@ public class ObservationEditor extends Fragment {
                 }
 
 
-                importPhotos(photos, false);
+                importPhotos(photos, false, false);
             } else {
                 if ((getActivity().getIntent() != null) && (!mPhotosChanged)) {
                     Intent intent = getActivity().getIntent();
@@ -3217,7 +3221,7 @@ public class ObservationEditor extends Fragment {
                     sounds.add(selectedSoundUri);
                 }
 
-                importSounds(sounds);
+                importSounds(sounds, false);
 
             } else {
                 if ((getActivity().getIntent() != null) && (!mSoundsChanged)) {
@@ -3492,7 +3496,18 @@ public class ObservationEditor extends Fragment {
 
     }
 
-    private void importSounds(final List<Uri> sounds) {
+    private void importShared() {
+        if (mSharedImported >= mSharePhotos.size()) return;
+
+        List<Uri> remaining = new ArrayList<>(mSharePhotos.subList(mSharedImported, mSharePhotos.size()));
+        if (mSharedAudio) {
+            importSounds(remaining, true);
+        } else {
+            importPhotos(remaining, true, true);
+        }
+    }
+
+    private void importSounds(final List<Uri> sounds, final boolean shared) {
         mHelper.loading(getString(R.string.importing_sounds));
 
         // Don't set any date/etc when importing a sound
@@ -3527,12 +3542,14 @@ public class ObservationEditor extends Fragment {
                         }
 
                         mPhotosAndSoundsAdded.add(createdUri.toString());
+                        if (shared) mSharedImported++;
                     }
                 }
 
                 getActivity().runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        if (shared) mSharedImported = mSharePhotos.size();
                         updateImagesAndSounds();
                         mHelper.stopLoading();
 
@@ -3546,7 +3563,7 @@ public class ObservationEditor extends Fragment {
 
     }
 
-    private void importPhotos(final List<Uri> photos, final boolean overrideLocation) {
+    private void importPhotos(final List<Uri> photos, final boolean overrideLocation, final boolean shared) {
         mHelper.loading(getString(R.string.importing_photos));
 
         new Thread(new Runnable() {
@@ -3560,7 +3577,10 @@ public class ObservationEditor extends Fragment {
 
                 if (mPhotosAndSoundsAdded != null) {
                     for (final Uri photo : photos) {
-                        if (photo == null) continue;
+                        if (photo == null) {
+                            if (shared) mSharedImported++;
+                            continue;
+                        }
                         if (position >= MAX_PHOTOS_PER_OBSERVATION) break;
 
                         Uri createdUri = createObservationPhotoForPhoto(photo, position, false);
@@ -3571,6 +3591,7 @@ public class ObservationEditor extends Fragment {
                         }
 
                         mPhotosAndSoundsAdded.add(createdUri.toString());
+                        if (shared) mSharedImported++;
                         position++;
 
                         // Import photo metadata (e.g. place) only when the place hasn't been set
@@ -3601,6 +3622,7 @@ public class ObservationEditor extends Fragment {
                 getActivity().runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        if (shared) mSharedImported = mSharePhotos.size();
                         updateImagesAndSounds();
                         mHelper.stopLoading();
 

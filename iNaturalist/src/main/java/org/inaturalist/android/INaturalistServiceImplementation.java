@@ -2006,13 +2006,14 @@ public class INaturalistServiceImplementation {
             try {
                 Logger.tag(TAG).debug("syncObservations: Syncing " + observation._id + ": " + observation.toString());
 
-                if ((observation._synced_at == null) || ((observation._updated_at != null) && (observation._updated_at.after(observation._synced_at))) || (observation.id == null)) {
+                boolean observationUploaded = (observation._synced_at == null) || ((observation._updated_at != null) && (observation._updated_at.after(observation._synced_at))) || (observation.id == null);
+                if (observationUploaded) {
                     postObservation(observation);
                     increaseProgressForObservation(observation);
                 }
                 Logger.tag(TAG).debug("syncObservations: Finished Syncing " + observation._id + " - now uploading photos");
 
-                postPhotos(observation);
+                boolean photosUploaded = postPhotos(observation);
                 Logger.tag(TAG).debug("syncObservations: Finished uploading photos " + observation._id);
                 deleteObservationPhotos(observation); // Delete locally-removed observation photos
 
@@ -2022,7 +2023,8 @@ public class INaturalistServiceImplementation {
 
                 syncObservationFields(observation);
                 postProjectObservations(observation);
-                batch.uploadedItem();
+                // A photo that the server refused stays waiting. Reporting it as uploaded would start another sync.
+                if (observationUploaded || photosUploaded) batch.uploadedItem();
                 Logger.tag(TAG).debug("syncObservations: Finished delete photos, obs fields and project obs - " + observation._id);
             } catch (SyncFailedException exc) {
                 batch.failedItem();
@@ -3072,6 +3074,16 @@ public class INaturalistServiceImplementation {
         return true;
     }
 
+    // Whether the same server photo is also in a row that the user did not delete
+    private boolean hasOtherVisibleCopy(ObservationPhoto op) {
+        Cursor c = mContext.getContentResolver().query(ObservationPhoto.CONTENT_URI, ObservationPhoto.PROJECTION,
+                "id = ? AND _id != ? AND (is_deleted = 0 OR is_deleted IS NULL)",
+                new String[]{String.valueOf(op.id), String.valueOf(op._id)}, ObservationPhoto.DEFAULT_SORT_ORDER);
+        boolean found = c.getCount() > 0;
+        c.close();
+        return found;
+    }
+
     private boolean deleteObservationPhotos(Observation observation) throws AuthenticationException, CancelSyncException, SyncFailedException {
         // Remotely delete any locally-removed observation photos
         Cursor c = mContext.getContentResolver().query(ObservationPhoto.CONTENT_URI,
@@ -3087,7 +3099,9 @@ public class INaturalistServiceImplementation {
 
             Logger.tag(TAG).debug("deleteObservationPhotos: " + op + "::::" + op._synced_at);
             if (op._synced_at != null) {
-                if (op.id != null) {
+                if (op.id != null && hasOtherVisibleCopy(op)) {
+                    Logger.tag(TAG).info("deleteObservationPhotos: Shown twice, only removing the extra copy " + op);
+                } else if (op.id != null) {
                     Logger.tag(TAG).debug("deleteObservationPhotos: Deleting " + op);
                     JSONArray result = delete(API_HOST + "/observation_photos/" + op.id, null);
                     if ((result == null) && (mLastStatusCode != HTTP_OK)) {
@@ -3104,7 +3118,7 @@ public class INaturalistServiceImplementation {
             increaseProgressForObservation(observation);
 
             int count = mContext.getContentResolver().delete(ObservationPhoto.CONTENT_URI,
-                    "id = ? or _id = ?", new String[]{String.valueOf(op.id), String.valueOf(op._id)});
+                    "_id = ? OR (id = ? AND is_deleted = 1)", new String[]{String.valueOf(op._id), String.valueOf(op.id)});
             Logger.tag(TAG).debug("deleteObservationPhotos: Deleted from DB: " + count);
             c.moveToNext();
         }
@@ -3681,10 +3695,12 @@ public class INaturalistServiceImplementation {
         }
     }
 
+    /** Returns false if the server refused changes to photos (those are skipped), and nothing else was uploaded. */
     private boolean postPhotos(Observation observation) throws AuthenticationException, CancelSyncException, SyncFailedException {
         Integer observationId = observation.id;
         ObservationPhoto op;
         int createdCount = 0;
+        boolean skipped = false;
         ContentValues cv;
 
         Logger.tag(TAG).debug("postPhotos: " + observationId + ":" + observation);
@@ -3767,6 +3783,7 @@ public class INaturalistServiceImplementation {
                         } else {
                             // Sepcial handling for bug #1055 - don't fail the entire syncing, just skip this one
                             Logger.tag(TAG).debug("postPhotos: Skipping to next photo");
+                            skipped = true;
                             c.moveToNext();
 
                             // Set errors for this obs - to notify the user that we couldn't upload the obs photos
@@ -3822,7 +3839,7 @@ public class INaturalistServiceImplementation {
         Logger.tag(TAG).debug("postPhotos: New photos: " + c.getCount());
         if (c.getCount() == 0) {
             c.close();
-            return true;
+            return !skipped || createdCount > 0;
         }
 
         checkForCancelSync();
@@ -3936,7 +3953,7 @@ public class INaturalistServiceImplementation {
 
         if (currentCount == 0) {
             // Sync completed successfully
-            return true;
+            return !skipped || createdCount > 0;
         } else {
             // Sync failed
             throw new SyncFailedException();
@@ -6378,18 +6395,15 @@ public class INaturalistServiceImplementation {
 
                 // Add any new photos that were added remotely
                 ArrayList<Integer> observationPhotoIds = new ArrayList<Integer>();
-                HashMap<Integer, ObservationPhoto> localPhotos = new HashMap<>();
+                List<ObservationPhoto> localPhotos = new ArrayList<>();
                 Cursor pc = mContext.getContentResolver().query(
                         ObservationPhoto.CONTENT_URI,
                         ObservationPhoto.PROJECTION,
-                        "(observation_id = " + observation.id + ")",
+                        "(observation_id = " + observation.id + " OR _observation_id = " + observation._id + ")",
                         null, null);
                 pc.moveToFirst();
                 while (pc.isAfterLast() == false) {
-                    int photoId = pc.getInt(pc.getColumnIndexOrThrow(ObservationPhoto.ID));
-                    if (photoId != 0) {
-                        localPhotos.put(photoId, new ObservationPhoto(pc));
-                    }
+                    localPhotos.add(new ObservationPhoto(pc));
                     pc.moveToNext();
                 }
                 pc.close();
@@ -6405,17 +6419,33 @@ public class INaturalistServiceImplementation {
                     }
 
                     observationPhotoIds.add(photo.id);
-                    if (localPhotos.containsKey(photo.id)) {
-                        ObservationPhoto localPhoto = localPhotos.get(photo.id);
+                    List<ObservationPhoto> copies = ObservationPhoto.findCopies(localPhotos, photo);
+                    if (!copies.isEmpty()) {
+                        ObservationPhoto localPhoto = copies.get(0);
+                        boolean uploadPending = ObservationPhoto.mergeFromServer(copies, photo);
 
                         Logger.tag(TAG).debug("syncJson: photo " + photo.id + " has already been added");
-                        localPhoto.merge(photo, true);
                         Logger.tag(TAG).debug("syncJson: merged: " + localPhoto.isDirty() + ":" + localPhoto);
-                        if (localPhoto.isDirty()) {
+                        if (localPhoto.isDirty() || uploadPending) {
                             ContentValues opcv = localPhoto.getContentValues();
                             Logger.tag(TAG).debug("syncJson: Setting _SYNCED_AT - " + localPhoto.id + ":" + localPhoto._id + ":" + localPhoto._observation_id + ":" + localPhoto.observation_id + ":" + opcv);
-                            opcv.put(ObservationPhoto._SYNCED_AT, System.currentTimeMillis());
-                            mContext.getContentResolver().update(localPhoto.getUri(), opcv, null, null);
+                            long now = System.currentTimeMillis();
+                            opcv.put(ObservationPhoto._SYNCED_AT, now);
+                            if (uploadPending) {
+                                // Later than the sync time, so that postPhotos still uploads it
+                                opcv.put(ObservationPhoto._UPDATED_AT, now + 1);
+                                opcv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
+                            }
+                            if (mContext.getContentResolver().update(localPhoto.getUri(), opcv, null, null) == 0) continue;
+                        }
+
+                        // Earlier versions added a photo again if the reply to its upload got lost. Remove the extra
+                        // row here only: both rows stand for the one photo on the server. Rows that the user
+                        // deleted are left for deleteObservationPhotos. Only now, as the row above may have taken over a position.
+                        for (ObservationPhoto extra : copies.subList(1, copies.size())) {
+                            if (Boolean.TRUE.equals(extra.is_deleted)) continue;
+                            Logger.tag(TAG).info("syncJson: Removing extra copy of photo " + photo.id + ": " + extra);
+                            mContext.getContentResolver().delete(ObservationPhoto.CONTENT_URI, "_id = ?", new String[]{String.valueOf(extra._id)});
                         }
                         continue;
                     }

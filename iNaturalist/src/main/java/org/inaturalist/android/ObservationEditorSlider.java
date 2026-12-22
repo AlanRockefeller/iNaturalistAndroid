@@ -4,8 +4,10 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
@@ -38,6 +40,13 @@ public class ObservationEditorSlider extends AppCompatActivity {
         // Instantiate a ViewPager and a PagerAdapter.
         mPager = (ViewPager) findViewById(R.id.pager);
         mPagerAdapter = new ScreenSlidePagerAdapter(getSupportFragmentManager());
+        if (mPagerAdapter.getCount() == 0) {
+            // Don't leave the chosen species behind for the next observation that is opened
+            ((INaturalistApp) getApplicationContext()).setServiceResult(ObservationEditor.TAXON, null);
+            Toast.makeText(getApplicationContext(), R.string.couldnt_open_observation, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         mPager.setAdapter(mPagerAdapter);
         mPager.setCurrentItem(mLastPosition);
         // Predictive Back can finish the activity without calling Activity.onBackPressed.
@@ -100,15 +109,15 @@ public class ObservationEditorSlider extends AppCompatActivity {
 
 
             // Find initial position according to the URI the activity was launched with
-            Long initialObsId = Long.valueOf(getIntent().getData().getLastPathSegment());
-            mCursor.moveToFirst();
-            do {
-                Long obsId = mCursor.getLong(mCursor.getColumnIndexOrThrow(Observation._ID));
-                if (obsId.equals(initialObsId)) {
-                    break;
-                }
-            } while (mCursor.moveToNext());
-            mLastPosition = mCursor.getPosition();
+            Uri uri = getIntent().getData();
+            mLastPosition = ObservationUtils.findRow(mCursor, Observation._ID, Long.parseLong(uri.getLastPathSegment()));
+            if (mLastPosition == -1) {
+                // Not in the list: open it on its own, never another one
+                Logger.tag(TAG).error("Observation is not in the list: " + uri);
+                mCursor.close();
+                mCursor = ObservationUtils.querySingle(getContentResolver(), Observation._ID, Long.parseLong(uri.getLastPathSegment()), login);
+                mLastPosition = 0;
+            }
         }
 
         @Override
