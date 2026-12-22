@@ -20,13 +20,14 @@ public class SyncedTimeTest {
         return new Timestamp(Instant.parse(utc).toEpochMilli());
     }
 
+    // The API writes offsets as -08:00. Android parses that, but the Java that runs these tests needs -0800.
     private static JSONObject reply() throws Exception {
         return new JSONObject()
                 .put("id", 42)
                 .put("observed_on_string", WALL)
-                .put("time_observed_at", "2026-12-20T14:00:00-08:00")
+                .put("time_observed_at", "2026-12-20T14:00:00-0800")
                 .put("observed_time_zone", "America/Los_Angeles")
-                .put("updated_at", "2026-12-21T10:00:00-08:00");
+                .put("updated_at", "2026-12-21T10:00:00-0800");
     }
 
     private static Observation downloaded(JSONObject json) {
@@ -42,7 +43,8 @@ public class SyncedTimeTest {
     @Test public void downloadedObservationKeepsItsZone() throws Exception {
         Observation observation = downloaded(reply());
         assertEquals("America/Los_Angeles", observation.time_zone);
-        assertEquals("2026-12-20 14:00", shown(observation.captureClock(), INSTANT));
+        assertEquals(INSTANT, observation.time_observed_at);
+        assertEquals("2026-12-20 14:00", shown(observation.captureClock(), observation.time_observed_at));
     }
 
     @Test public void dateWithoutTimeHasNoZone() throws Exception {
@@ -58,6 +60,12 @@ public class SyncedTimeTest {
         json.remove("observed_time_zone");
         local.merge(downloaded(json));
         assertEquals("America/Los_Angeles", local.time_zone);
+
+        // The time itself changed: the old zone no longer applies
+        json.put("time_observed_at", "2026-12-20T14:00:00+0000");
+        local.merge(downloaded(json));
+        assertNull(local.time_zone);
+        assertEquals("2026-12-20 14:00", shown(local.captureClock(), local.time_observed_at));
     }
 
     @Test public void serverZoneIsNotAppliedToALocallyEditedTime() throws Exception {
@@ -108,8 +116,13 @@ public class SyncedTimeTest {
         assertEquals("2026-12-20 14:00", shown(CaptureTime.clock(WALL, null, INSTANT), INSTANT));
         Timestamp nepal = at("2026-12-20T08:15:00Z");
         assertEquals("2026-12-20 14:00", shown(CaptureTime.clock(WALL, null, nepal), nepal));
+        // Correcting such a time keeps the offset
+        assertEquals("-08:00", CaptureTime.recoveredOffset(WALL, INSTANT));
+        assertEquals("+05:45", CaptureTime.recoveredOffset(WALL, nepal));
         // Readings without a known zone are kept in UTC
         Timestamp unzoned = at("2026-12-20T14:00:00Z");
         assertEquals("2026-12-20 14:00", shown(CaptureTime.clock(WALL, null, unzoned), unzoned));
+        assertNull(CaptureTime.recoveredOffset(WALL, unzoned));
+        assertNull(CaptureTime.recoveredOffset("2026-12-20 14:00:00", INSTANT));
     }
 }

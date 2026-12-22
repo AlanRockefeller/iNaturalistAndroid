@@ -754,9 +754,11 @@ public class Observation implements BaseColumns, Serializable {
             this.latitude = observation.latitude;
             this.longitude = observation.longitude;
             this.observed_on = observation.observed_on;
+            // Don't lose the zone of an unchanged time because a reply didn't mention it
+            boolean sameTime = (this.time_observed_at != null) && areFieldsEqual(this.time_observed_at, observation.time_observed_at)
+                    && areFieldsEqual(this.observed_on_string, observation.observed_on_string);
+            if ((observation.time_zone != null) || !sameTime) this.time_zone = observation.time_zone;
             this.observed_on_string = observation.observed_on_string;
-            // Don't lose the zone of a time we still have because a reply didn't mention it
-            if ((observation.time_zone != null) || (observation.time_observed_at == null)) this.time_zone = observation.time_zone;
             this.license = observation.license;
             this.out_of_range = observation.out_of_range;
             this.captive = observation.captive;

@@ -2379,6 +2379,8 @@ public class ObservationEditor extends Fragment {
         boolean draft = automaticInstant || inferredClock || mObservation.time_zone == null || moved;
         String zone = draft ? place : region();
         String offset = CaptureTime.offset(mObservation.observed_on_string);
+        if (zone == null && offset == null)
+            offset = CaptureTime.recoveredOffset(mObservation.observed_on_string, mObservation.time_observed_at);
         try {
             long now = System.currentTimeMillis();
             if (!removingTime && CaptureTime.futureDay(date, zone, offset, now)) {

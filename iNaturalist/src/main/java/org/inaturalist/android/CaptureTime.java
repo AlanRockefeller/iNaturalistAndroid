@@ -117,6 +117,13 @@ final class CaptureTime {
         return camera == TimeZone.getTimeZone(id).getOffset(instant.getTime()) ? null : explicit;
     }
 
+    // The offset of a reading that lost its zone, or null if it has one or never had a zone.
+    static String recoveredOffset(String text, Timestamp instant) {
+        if (instant == null || offset(text) != null) return null;
+        String id = clock(text, null, instant).getID();
+        return id.startsWith("GMT") ? offset(id) : null;
+    }
+
     static CaptureTime resolve(String wall, String explicit, String id) throws ParseException {
         if (!wall.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"))
             throw new ParseException("Invalid capture date", 0);
