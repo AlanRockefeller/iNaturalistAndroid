@@ -27,10 +27,11 @@ The comparisons below are pinned to that commit, so they stay accurate as the of
   This is the part suitable for an upstream pull request:
   - [464f71a](https://github.com/AlanRockefeller/iNaturalistAndroid/commit/464f71ab) Prevent Add ID crashes after swiping through many observations
   - [2427643](https://github.com/AlanRockefeller/iNaturalistAndroid/commit/24276434) Release discarded photos and route ID results to the initiating observation
+- [Fixes for long identification sessions](https://github.com/AlanRockefeller/iNaturalistAndroid/compare/3533faefd6786efe4cd9550e0731c68c68455d09...4b8d7f5f5a8a79fe83174f32f774a008c1b05c30) — 6 commits, 45 files, new in `v1.38.8-idtest.2`
 - [Everything else](https://github.com/AlanRockefeller/iNaturalistAndroid/compare/24276434...3533faefd6786efe4cd9550e0731c68c68455d09) — authentication (PKCE login), Google Maps, location services,
   time zones and independent builds.
-- [All changes compared with official iNaturalist Android](https://github.com/inaturalist/iNaturalistAndroid/compare/952fd84b6cdfe59c1b0a7ffae9d6cdba24ef78e7...AlanRockefeller:iNaturalistAndroid:3533faefd6786efe4cd9550e0731c68c68455d09) as of the
-  `v1.38.8-idtest.1` release — 17 commits, 61 files.
+- [All changes compared with official iNaturalist Android](https://github.com/inaturalist/iNaturalistAndroid/compare/952fd84b6cdfe59c1b0a7ffae9d6cdba24ef78e7...AlanRockefeller:iNaturalistAndroid:4b8d7f5f5a8a79fe83174f32f774a008c1b05c30) as of the
+  `v1.38.8-idtest.2` release — 23 commits, 91 files.
 
 Release APKs are built from this source. GitHub Actions builds them from the public code
 using the [build workflow](.github/workflows/test-apk.yml), not on a personal computer. Each
