@@ -6428,12 +6428,18 @@ public class INaturalistServiceImplementation {
                         }
 
                         Logger.tag(TAG).debug("syncJson: photo " + photo.id + " has already been added");
-                        localPhoto.merge(photo, true);
+                        boolean positionPending = localPhoto.mergeFromServer(photo);
                         Logger.tag(TAG).debug("syncJson: merged: " + localPhoto.isDirty() + ":" + localPhoto);
                         if (localPhoto.isDirty()) {
                             ContentValues opcv = localPhoto.getContentValues();
                             Logger.tag(TAG).debug("syncJson: Setting _SYNCED_AT - " + localPhoto.id + ":" + localPhoto._id + ":" + localPhoto._observation_id + ":" + localPhoto.observation_id + ":" + opcv);
-                            opcv.put(ObservationPhoto._SYNCED_AT, System.currentTimeMillis());
+                            long now = System.currentTimeMillis();
+                            opcv.put(ObservationPhoto._SYNCED_AT, now);
+                            if (positionPending) {
+                                // Later than the sync time, so that postPhotos still uploads it
+                                opcv.put(ObservationPhoto._UPDATED_AT, now + 1);
+                                opcv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
+                            }
                             mContext.getContentResolver().update(localPhoto.getUri(), opcv, null, null);
                         }
                         continue;

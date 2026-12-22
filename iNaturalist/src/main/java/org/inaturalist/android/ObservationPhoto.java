@@ -304,6 +304,18 @@ public class ObservationPhoto implements BaseColumns, Serializable {
         return copies;
     }
 
+    /**
+     * Takes over the server's copy of this photo. If its ID was not known here yet, a position the user chose
+     * since the upload is kept. Returns whether that position still has to be uploaded.
+     */
+    boolean mergeFromServer(ObservationPhoto remote) {
+        Integer chosenPosition = (id == null || id == 0) ? position : null;
+        merge(remote, true);
+        if (chosenPosition == null || chosenPosition.equals(remote.position)) return false;
+        position = chosenPosition;
+        return true;
+    }
+
     public void merge(ObservationPhoto observation_photo) {
         merge(observation_photo, false);
     }

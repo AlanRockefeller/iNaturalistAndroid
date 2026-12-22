@@ -71,6 +71,27 @@ public class SavedObservationTest {
         assertEquals(Collections.emptyList(), ObservationPhoto.findCopies(rows, photo(52, "ab-3")));
     }
 
+    @Test public void positionChosenAfterALostReplyIsStillUploaded() {
+        ObservationPhoto remote = photo(50, "ab-1");
+        remote.position = 1;
+
+        ObservationPhoto moved = photo(null, "ab-1");
+        moved.position = 0;
+        assertTrue(moved.mergeFromServer(remote));
+        assertEquals(Integer.valueOf(50), moved.id);
+        assertEquals(Integer.valueOf(0), moved.position);
+
+        ObservationPhoto unmoved = photo(null, "ab-1");
+        unmoved.position = 1;
+        assertFalse(unmoved.mergeFromServer(remote));
+
+        // Already known by its ID: the server's position counts, as before
+        ObservationPhoto known = photo(50, "ab-1");
+        known.position = 0;
+        assertFalse(known.mergeFromServer(remote));
+        assertEquals(Integer.valueOf(1), known.position);
+    }
+
     @Test public void aCopyTheUserDeletedIsNotTheOneToKeep() {
         ObservationPhoto deleted = photo(50, "ab-1");
         deleted.photo_filename = "/photos/1.jpg";
