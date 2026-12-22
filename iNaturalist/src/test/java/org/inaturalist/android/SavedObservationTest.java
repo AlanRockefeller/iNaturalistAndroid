@@ -78,61 +78,61 @@ public class SavedObservationTest {
 
         ObservationPhoto moved = photo(null, "ab-1");
         moved.position = 0;
-        assertTrue(moved.mergeFromServer(remote));
+        assertTrue(ObservationPhoto.mergeFromServer(Arrays.asList(moved), remote));
         assertEquals(Integer.valueOf(50), moved.id);
         assertEquals(Integer.valueOf(0), moved.position);
 
         ObservationPhoto unmoved = photo(null, "ab-1");
         unmoved.position = 1;
-        assertFalse(unmoved.mergeFromServer(remote));
+        assertFalse(ObservationPhoto.mergeFromServer(Arrays.asList(unmoved), remote));
 
         // Already known by its ID: the server's position counts, as before
-        ObservationPhoto known = photo(50, "ab-1");
-        known.position = 0;
-        assertFalse(known.mergeFromServer(remote));
+        ObservationPhoto known = waiting(0, 1000);
+        assertFalse(ObservationPhoto.mergeFromServer(Arrays.asList(known), remote));
         assertEquals(Integer.valueOf(1), known.position);
     }
 
-    private static ObservationPhoto waiting(int position, String license) {
+    private static ObservationPhoto waiting(int position, long changed) {
         ObservationPhoto photo = photo(50, "ab-1");
         photo.position = position;
-        photo.license = license;
+        photo.license = "cc0";
         photo._synced_at = new Timestamp(1000);
-        photo._updated_at = new Timestamp(1001);
+        photo._updated_at = new Timestamp(changed);
         return photo;
     }
 
-    @Test public void changesStillToBeUploadedSurviveAnotherDownload() {
+    @Test public void positionStillToBeUploadedSurvivesAnotherDownload() {
         ObservationPhoto remote = photo(50, "ab-1");
         remote.position = 1;
         remote.license = "cc-by";
 
-        ObservationPhoto changed = waiting(0, "cc0");
-        assertTrue(changed.mergeFromServer(remote));
-        assertEquals(Integer.valueOf(0), changed.position);
-        assertEquals("cc0", changed.license);
+        ObservationPhoto moved = waiting(0, 1001);
+        assertTrue(ObservationPhoto.mergeFromServer(Arrays.asList(moved), remote));
+        assertEquals(Integer.valueOf(0), moved.position);
+        // Changed on the website. It must not be overwritten because a photo was moved here.
+        assertEquals("cc-by", moved.license);
 
-        ObservationPhoto uploaded = waiting(0, "cc0");
-        uploaded._updated_at = uploaded._synced_at;
-        assertFalse(uploaded.mergeFromServer(remote));
+        ObservationPhoto uploaded = waiting(0, 1000);
+        assertFalse(ObservationPhoto.mergeFromServer(Arrays.asList(uploaded), remote));
         assertEquals(Integer.valueOf(1), uploaded.position);
-        assertEquals("cc-by", uploaded.license);
     }
 
-    @Test public void theCopyThatStaysTakesOverAWaitingChange() {
+    @Test public void theLatestPositionOfSeveralCopiesIsKept() {
         ObservationPhoto remote = photo(50, "ab-1");
         remote.position = 1;
-        ObservationPhoto kept = photo(50, "ab-1");
-        kept.position = 1;
 
-        assertTrue(ObservationPhoto.mergeCopiesFromServer(Arrays.asList(kept, waiting(0, "cc0")), remote));
-        assertEquals(Integer.valueOf(0), kept.position);
-        assertEquals("cc0", kept.license);
+        ObservationPhoto clean = waiting(1, 1000);
+        assertTrue(ObservationPhoto.mergeFromServer(Arrays.asList(clean, waiting(0, 1001)), remote));
+        assertEquals(Integer.valueOf(0), clean.position);
 
-        ObservationPhoto deleted = waiting(0, "cc0");
+        ObservationPhoto older = waiting(2, 1001);
+        assertTrue(ObservationPhoto.mergeFromServer(Arrays.asList(older, waiting(3, 1003), waiting(4, 1002)), remote));
+        assertEquals(Integer.valueOf(3), older.position);
+
+        ObservationPhoto deleted = waiting(0, 1001);
         deleted.is_deleted = true;
-        kept.position = 1;
-        assertFalse(ObservationPhoto.mergeCopiesFromServer(Arrays.asList(kept, deleted), remote));
+        ObservationPhoto kept = waiting(1, 1000);
+        assertFalse(ObservationPhoto.mergeFromServer(Arrays.asList(kept, deleted), remote));
         assertEquals(Integer.valueOf(1), kept.position);
     }
 

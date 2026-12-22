@@ -304,46 +304,32 @@ public class ObservationPhoto implements BaseColumns, Serializable {
         return copies;
     }
 
-    /** Whether the user changed this uploaded photo (its position or license) and that isn't uploaded yet. */
-    boolean hasPendingEdit() {
-        return id != null && id != 0 && _synced_at != null && _updated_at != null && _updated_at.after(_synced_at);
+    /** Whether the position here was chosen by the user and may not be on the server yet. */
+    private boolean hasOwnPosition() {
+        if (position == null || Boolean.TRUE.equals(is_deleted)) return false;
+        if (id == null || id == 0 || _synced_at == null) return true;
+        return _updated_at != null && _updated_at.after(_synced_at);
     }
 
     /**
-     * Takes over the server's copy of this photo, except for what the user changed here and still has to be
-     * uploaded. If its ID was not known here yet, that is a position chosen since the upload.
-     * Returns whether there is still something to upload.
+     * The first of these copies of a photo (see findCopies) takes over what the server has. A position that the
+     * user chose since the last upload is kept, the latest one if several copies have one. The license is always
+     * the server's: moving one photo marks all of them as changed, so an old license can't be told from a new one.
+     * Returns whether the position still has to be uploaded.
      */
-    boolean mergeFromServer(ObservationPhoto remote) {
-        boolean pendingEdit = hasPendingEdit();
-        boolean idWasUnknown = id == null || id == 0;
-        Integer chosenPosition = position;
-        String chosenLicense = license;
-        merge(remote, true);
-        if (pendingEdit) {
-            position = chosenPosition;
-            license = chosenLicense;
-            return true;
+    static boolean mergeFromServer(List<ObservationPhoto> copies, ObservationPhoto remote) {
+        ObservationPhoto latest = null;
+        for (ObservationPhoto copy : copies) {
+            if (!copy.hasOwnPosition()) continue;
+            if (latest == null || (copy._updated_at != null
+                    && (latest._updated_at == null || copy._updated_at.after(latest._updated_at)))) latest = copy;
         }
-        if (!idWasUnknown || chosenPosition == null || chosenPosition.equals(remote.position)) return false;
-        position = chosenPosition;
-        return true;
-    }
-
-    /**
-     * Same, for a photo with several rows here (see findCopies). The first one stays, and takes over a change
-     * that is only waiting in one of the others. Returns whether there is still something to upload.
-     */
-    static boolean mergeCopiesFromServer(List<ObservationPhoto> copies, ObservationPhoto remote) {
+        Integer chosenPosition = latest == null ? null : latest.position;
         ObservationPhoto kept = copies.get(0);
-        if (kept.mergeFromServer(remote)) return true;
-        for (ObservationPhoto extra : copies.subList(1, copies.size())) {
-            if (Boolean.TRUE.equals(extra.is_deleted) || !extra.hasPendingEdit()) continue;
-            kept.position = extra.position;
-            kept.license = extra.license;
-            return true;
-        }
-        return false;
+        kept.merge(remote, true);
+        if (chosenPosition == null || chosenPosition.equals(remote.position)) return false;
+        kept.position = chosenPosition;
+        return true;
     }
 
     public void merge(ObservationPhoto observation_photo) {

@@ -6422,16 +6422,7 @@ public class INaturalistServiceImplementation {
                     List<ObservationPhoto> copies = ObservationPhoto.findCopies(localPhotos, photo);
                     if (!copies.isEmpty()) {
                         ObservationPhoto localPhoto = copies.get(0);
-                        boolean uploadPending = ObservationPhoto.mergeCopiesFromServer(copies, photo);
-
-                        // Earlier versions added a photo again if the reply to its upload got lost. Remove the extra
-                        // row here only: both rows stand for the one photo on the server. Rows that the user
-                        // deleted are left for deleteObservationPhotos.
-                        for (ObservationPhoto extra : copies.subList(1, copies.size())) {
-                            if (Boolean.TRUE.equals(extra.is_deleted)) continue;
-                            Logger.tag(TAG).info("syncJson: Removing extra copy of photo " + photo.id + ": " + extra);
-                            mContext.getContentResolver().delete(ObservationPhoto.CONTENT_URI, "_id = ?", new String[]{String.valueOf(extra._id)});
-                        }
+                        boolean uploadPending = ObservationPhoto.mergeFromServer(copies, photo);
 
                         Logger.tag(TAG).debug("syncJson: photo " + photo.id + " has already been added");
                         Logger.tag(TAG).debug("syncJson: merged: " + localPhoto.isDirty() + ":" + localPhoto);
@@ -6445,7 +6436,16 @@ public class INaturalistServiceImplementation {
                                 opcv.put(ObservationPhoto._UPDATED_AT, now + 1);
                                 opcv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
                             }
-                            mContext.getContentResolver().update(localPhoto.getUri(), opcv, null, null);
+                            if (mContext.getContentResolver().update(localPhoto.getUri(), opcv, null, null) == 0) continue;
+                        }
+
+                        // Earlier versions added a photo again if the reply to its upload got lost. Remove the extra
+                        // row here only: both rows stand for the one photo on the server. Rows that the user
+                        // deleted are left for deleteObservationPhotos. Only now, as the row above may have taken over a position.
+                        for (ObservationPhoto extra : copies.subList(1, copies.size())) {
+                            if (Boolean.TRUE.equals(extra.is_deleted)) continue;
+                            Logger.tag(TAG).info("syncJson: Removing extra copy of photo " + photo.id + ": " + extra);
+                            mContext.getContentResolver().delete(ObservationPhoto.CONTENT_URI, "_id = ?", new String[]{String.valueOf(extra._id)});
                         }
                         continue;
                     }
