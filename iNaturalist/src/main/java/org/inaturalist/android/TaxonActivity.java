@@ -9,6 +9,7 @@ import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -17,6 +18,8 @@ import com.google.android.material.tabs.TabLayout;
 import androidx.databinding.DataBindingUtil;
 import androidx.databinding.ViewDataBinding;
 import androidx.viewpager.widget.PagerAdapter;
+import androidx.fragment.app.FragmentManager;
+import androidx.lifecycle.Lifecycle;
 import androidx.viewpager.widget.ViewPager;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
@@ -49,7 +52,6 @@ import com.github.mikephil.charting.formatter.IAxisValueFormatter;
 import com.github.mikephil.charting.interfaces.datasets.ILineDataSet;
 import com.google.android.gms.maps.CameraUpdateFactory;
 import com.google.android.gms.maps.GoogleMap;
-import com.google.android.gms.maps.OnMapReadyCallback;
 import com.google.android.gms.maps.model.CameraPosition;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.LatLngBounds;
@@ -140,6 +142,9 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
     private ProgressBar mLoadingHistogram;
 
     @State public boolean mMapBoundsSet = false;
+    private BetterJSONObject mMapBounds;
+    private boolean mMapRequested = false;
+    private boolean mWaitingForTaxon = false;
     @State public int mTaxonSuggestion = TAXON_SUGGESTION_NONE;
     @State public boolean mIsTaxonomyListExpanded = false;
     private HistogramReceiver mHistogramReceiver;
@@ -601,15 +606,18 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
             }
 
             BaseFragmentActivity.safeUnregisterReceiver(this, TaxonActivity.this);
+            mWaitingForTaxon = false;
 
             if (taxon == null) {
                 // Connection error
+                loadMapIfNear();
                 return;
             }
 
             mTaxon = taxon;
             mDownloadTaxon = false;
             loadTaxon();
+            loadMapIfNear();
         }
     }
 
@@ -627,24 +635,121 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
             }
 
             findViewById(R.id.observations_map).setVisibility(View.VISIBLE);
-
-            // Set map bounds
-            if (mMap != null) {
-                try {
-                    LatLngBounds bounds = new LatLngBounds(
-                            new LatLng(boundsJson.getDouble("swlat"), boundsJson.getDouble("swlng")),
-                            new LatLng(boundsJson.getDouble("nelat"), boundsJson.getDouble("nelng")));
-                    mMap.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 0));
-                } catch (Exception exc) {
-                    // Happens when the bounds of the taxon is too wide (entire world) - then we get an exception of "Unsupported zoom level: NaN"
-                    // In this case, just center on the entire world, with minimal zoom level
-                    Logger.tag(TAG).error(exc);
-                    mMap.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(0, 0), 2f));
-                }
-                centerObservation();
-            }
-            mMapBoundsSet = true;
+            mMapBounds = boundsJson;
+            showMapBounds();
         }
+    }
+
+    private void showMapBounds() {
+        // The map and its bounds load at the same time. Wait for the last one.
+        if (mMap == null || mMapBounds == null) return;
+
+        View container = findViewById(R.id.observations_map);
+        if (container.getWidth() == 0) {
+            ActivityHelper.whenLaidOut(container, this::showMapBounds);
+            return;
+        }
+
+        try {
+            LatLngBounds bounds = new LatLngBounds(
+                    new LatLng(mMapBounds.getDouble("swlat"), mMapBounds.getDouble("swlng")),
+                    new LatLng(mMapBounds.getDouble("nelat"), mMapBounds.getDouble("nelng")));
+            mMap.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, container.getWidth(), container.getHeight(), 0));
+        } catch (Exception exc) {
+            // Happens when the bounds of the taxon is too wide (entire world) - then we get an exception of "Unsupported zoom level: NaN"
+            // In this case, just center on the entire world, with minimal zoom level
+            Logger.tag(TAG).error(exc);
+            mMap.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(0, 0), 2f));
+        }
+        centerObservation();
+        mMapBounds = null;
+        mMapBoundsSet = true;
+    }
+
+    /**
+     * Loads the map once the user scrolls down and gets close to it. Many never do, and a map costs memory and data.
+     * Without scrolling, it only loads if all of it is on screen, as on a tablet. Its top edge often is on a phone.
+     */
+    private void loadMapIfNear() {
+        // While a layout is pending, the positions are old ones. We'll be called again after it.
+        if (mMapRequested || mScrollView.isLayoutRequested() || mScrollView.getHeight() == 0) return;
+
+        View container = findViewById(R.id.observations_map);
+        Rect position = new Rect(0, 0, container.getWidth(), container.getHeight());
+        mScrollView.offsetDescendantRectToMyCoords(container, position);
+        int height = mScrollView.getHeight();
+        boolean near = mScrollView.getScrollY() > 0
+                ? position.top - mScrollView.getScrollY() < height + height / 2
+                // The page is still short until the rest of the taxon is here, so the map may only be on screen for now
+                : position.bottom <= height && !mWaitingForTaxon;
+        if (near) loadMap();
+    }
+
+    private void loadMap() {
+        FragmentManager fragments = getSupportFragmentManager();
+        if (mMapRequested || isFinishing() || fragments.isStateSaved()) return;
+        mMapRequested = true;
+
+        View container = findViewById(R.id.observations_map);
+        container.setOnClickListener(null);
+        container.setClickable(false);
+
+        ScrollableMapFragment map = (ScrollableMapFragment) fragments.findFragmentById(R.id.observations_map);
+        if (map == null) {
+            map = new ScrollableMapFragment();
+            fragments.beginTransaction().add(R.id.observations_map, map).commitNow();
+        }
+
+        // Make sure the user will be able to scroll/zoom the map (since it's inside a ScrollView)
+        map.setListener(() -> mScrollView.requestDisallowInterceptTouchEvent(true));
+        map.getMapAsync(this::onMapReady);
+
+        if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) requestMapBounds();
+    }
+
+    private void onMapReady(GoogleMap googleMap) {
+        mMap = googleMap;
+
+        mMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
+        mMap.getUiSettings().setAllGesturesEnabled(false);
+        mMap.getUiSettings().setZoomControlsEnabled(false);
+
+        // Set the tile overlay (for the taxon's observations map). No taxon: this page is about to close.
+        Integer taxonId = mTaxon == null ? null : mTaxon.getInt("id");
+        if (taxonId != null) mMap.addTileOverlay(new TileOverlayOptions().tileProvider(ObservationTileProvider.forTaxon(mApp, 512, taxonId)));
+
+        mMap.setOnMapClickListener(latLng -> {
+            Intent intent = new Intent(TaxonActivity.this, TaxonMapActivity.class);
+            intent.putExtra(TaxonMapActivity.TAXON_ID, mTaxon.getInt("id"));
+            intent.putExtra(TaxonMapActivity.TAXON_NAME, getSupportActionBar().getTitle());
+            CameraPosition position = mMap.getCameraPosition();
+            intent.putExtra(TaxonMapActivity.MAP_LATITUDE, position.target.latitude);
+            intent.putExtra(TaxonMapActivity.MAP_LONGITUDE, position.target.longitude);
+            intent.putExtra(TaxonMapActivity.MAP_ZOOM, position.zoom);
+            if (mObservation != null) intent.putExtra(TaxonMapActivity.OBSERVATION, new BetterJSONObject(ObservationUtils.getMinimalObservation(mObservation.getJSONObject())));
+            startActivity(intent);
+        });
+
+        if (mMapBoundsSet) {
+            // Android recreated this page. The map remembers its position, but not the marker.
+            centerObservation();
+        } else {
+            showMapBounds();
+        }
+    }
+
+    private void requestMapBounds() {
+        if (mMapBoundsSet) return;
+
+        // Get the map bounds for the taxon (for the observations map)
+        BaseFragmentActivity.safeUnregisterReceiver(mTaxonBoundsReceiver, this);
+        mTaxonBoundsReceiver = new TaxonBoundsReceiver();
+        IntentFilter filter = new IntentFilter(INaturalistService.TAXON_OBSERVATION_BOUNDS_RESULT);
+        BaseFragmentActivity.safeRegisterReceiver(mTaxonBoundsReceiver, filter, this);
+
+        Intent serviceIntent = new Intent(INaturalistService.ACTION_GET_TAXON_OBSERVATION_BOUNDS, null, this, INaturalistService.class);
+        serviceIntent.putExtra(INaturalistService.TAXON_ID, mTaxon.getInt("id"));
+        INaturalistService.callService(this, serviceIntent);
     }
 
 
@@ -692,37 +797,6 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
         mConservationStatusContainer = (ViewGroup) findViewById(R.id.conservation_status_container);
         mConservationStatus = (TextView) findViewById(R.id.conservation_status);
         mConservationSource = (TextView) findViewById(R.id.conservation_source);
-        ((ScrollableMapFragment)getSupportFragmentManager().findFragmentById(R.id.observations_map)).getMapAsync(new OnMapReadyCallback() {
-            @Override
-            public void onMapReady(GoogleMap googleMap) {
-                mMap = googleMap;
-
-                mMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
-                mMap.getUiSettings().setAllGesturesEnabled(false);
-                mMap.getUiSettings().setZoomControlsEnabled(false);
-
-                // Set the tile overlay (for the taxon's observations map). No taxon: this page is about to close.
-                Integer taxonId = mTaxon == null ? null : mTaxon.getInt("id");
-                if (taxonId != null) mMap.addTileOverlay(new TileOverlayOptions().tileProvider(ObservationTileProvider.forTaxon(mApp, 512, taxonId)));
-
-                mMap.setOnMapClickListener(new GoogleMap.OnMapClickListener() {
-                    @Override
-                    public void onMapClick(LatLng latLng) {
-                        Intent intent = new Intent(TaxonActivity.this, TaxonMapActivity.class);
-                        intent.putExtra(TaxonMapActivity.TAXON_ID, mTaxon.getInt("id"));
-                        intent.putExtra(TaxonMapActivity.TAXON_NAME, actionBar.getTitle());
-                        CameraPosition position = mMap.getCameraPosition();
-                        intent.putExtra(TaxonMapActivity.MAP_LATITUDE, position.target.latitude);
-                        intent.putExtra(TaxonMapActivity.MAP_LONGITUDE, position.target.longitude);
-                        intent.putExtra(TaxonMapActivity.MAP_ZOOM, position.zoom);
-                        if (mObservation != null) intent.putExtra(TaxonMapActivity.OBSERVATION, new BetterJSONObject(ObservationUtils.getMinimalObservation(mObservation.getJSONObject())));
-                        startActivity(intent);
-                    }
-                });
-
-
-            }
-        });
         mViewObservations = (ViewGroup) findViewById(R.id.view_observations);
         mViewOnINat = (ViewGroup) findViewById(R.id.view_on_inat);
         mLoadingPhotos = (ProgressBar) findViewById(R.id.loading_photos);
@@ -813,23 +887,23 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
         });
 
 
-        // Make sure the user will be able to scroll/zoom the map (since it's inside a ScrollView)
-        ((ScrollableMapFragment) getSupportFragmentManager().findFragmentById(R.id.observations_map))
-                .setListener(new ScrollableMapFragment.OnTouchListener() {
-                    @Override
-                    public void onTouch() {
-                        mScrollView.requestDisallowInterceptTouchEvent(true);
-                    }
-                });
-
-
         actionBar.setHomeButtonEnabled(true);
         actionBar.setLogo(R.drawable.ic_arrow_back);
         actionBar.setDisplayHomeAsUpEnabled(true);
 
+        mWaitingForTaxon = mDownloadTaxon;
         loadTaxon();
 
         initSeasonabilityCharts();
+
+        if (getSupportFragmentManager().findFragmentById(R.id.observations_map) != null) {
+            // The map was loaded before Android recreated this page
+            loadMap();
+        } else {
+            findViewById(R.id.observations_map).setOnClickListener(v -> loadMap());
+            mScrollView.getViewTreeObserver().addOnGlobalLayoutListener(this::loadMapIfNear);
+            mScrollView.getViewTreeObserver().addOnScrollChangedListener(this::loadMapIfNear);
+        }
     }
 
     private String conservationStatusCodeToName(String code) {
@@ -1041,17 +1115,7 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
     protected void onResume() {
         super.onResume();
 
-        if (!mMapBoundsSet) {
-            // Get the map bounds for the taxon (for the observations map)
-            mTaxonBoundsReceiver = new TaxonBoundsReceiver();
-            IntentFilter filter = new IntentFilter(INaturalistService.TAXON_OBSERVATION_BOUNDS_RESULT);
-            BaseFragmentActivity.safeRegisterReceiver(mTaxonBoundsReceiver, filter, this);
-
-            Intent serviceIntent = new Intent(INaturalistService.ACTION_GET_TAXON_OBSERVATION_BOUNDS, null, this, INaturalistService.class);
-            serviceIntent.putExtra(INaturalistService.TAXON_ID, mTaxon.getInt("id"));
-            INaturalistService.callService(this, serviceIntent);
-
-        }
+        if (mMapRequested) requestMapBounds();
 
         if (mDownloadTaxon) {
             // Get the taxon details

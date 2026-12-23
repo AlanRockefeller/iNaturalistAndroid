@@ -302,9 +302,11 @@
                         android:textColor="#8A000000"
                         />
 
-                    <fragment
+                    <!-- TaxonActivity adds the map once the user gets near it -->
+                    <FrameLayout
                         android:id="@+id/observations_map"
-                        android:name="org.inaturalist.android.ScrollableMapFragment"
+                        android:background="#ECE9E1"
+                        android:contentDescription="@string/map_of_observations"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         />
