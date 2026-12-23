@@ -701,8 +701,9 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
                 mMap.getUiSettings().setAllGesturesEnabled(false);
                 mMap.getUiSettings().setZoomControlsEnabled(false);
 
-                // Set the tile overlay (for the taxon's observations map)
-                mMap.addTileOverlay(new TileOverlayOptions().tileProvider(ObservationTileProvider.forTaxon(mApp, 512, mTaxon.getInt("id"))));
+                // Set the tile overlay (for the taxon's observations map). No taxon: this page is about to close.
+                Integer taxonId = mTaxon == null ? null : mTaxon.getInt("id");
+                if (taxonId != null) mMap.addTileOverlay(new TileOverlayOptions().tileProvider(ObservationTileProvider.forTaxon(mApp, 512, taxonId)));
 
                 mMap.setOnMapClickListener(new GoogleMap.OnMapClickListener() {
                     @Override
