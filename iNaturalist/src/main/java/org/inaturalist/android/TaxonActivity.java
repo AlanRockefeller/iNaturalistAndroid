@@ -53,10 +53,7 @@ import com.google.android.gms.maps.OnMapReadyCallback;
 import com.google.android.gms.maps.model.CameraPosition;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.LatLngBounds;
-import com.google.android.gms.maps.model.TileOverlay;
 import com.google.android.gms.maps.model.TileOverlayOptions;
-import com.google.android.gms.maps.model.TileProvider;
-import com.google.android.gms.maps.model.UrlTileProvider;
 import com.kenilt.circleindicator.CirclePageIndicator;
 import com.livefront.bridge.Bridge;
 import com.squareup.picasso.Callback;
@@ -66,8 +63,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.tinylog.Logger;
 
-import java.net.MalformedURLException;
-import java.net.URL;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -706,22 +701,9 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
                 mMap.getUiSettings().setAllGesturesEnabled(false);
                 mMap.getUiSettings().setZoomControlsEnabled(false);
 
-                // Set the tile overlay (for the taxon's observations map)
-                TileProvider tileProvider = new INatTileProvider(mApp, 512, 512) {
-                    @Override
-                    public URL getTileUrl(int x, int y, int zoom) {
-
-                        String s = String.format(Locale.ENGLISH, INaturalistService.API_HOST + "/grid/%d/%d/%d.png?taxon_id=%d&verifiable=true",
-                                zoom, x, y, mTaxon.getInt("id"));
-                        try {
-                            return new URL(s);
-                        } catch (MalformedURLException e) {
-                            throw new AssertionError(e);
-                        }
-                    }
-                };
-
-                TileOverlay tileOverlay = mMap.addTileOverlay(new TileOverlayOptions().tileProvider(tileProvider));
+                // Set the tile overlay (for the taxon's observations map). No taxon: this page is about to close.
+                Integer taxonId = mTaxon == null ? null : mTaxon.getInt("id");
+                if (taxonId != null) mMap.addTileOverlay(new TileOverlayOptions().tileProvider(ObservationTileProvider.forTaxon(mApp, 512, taxonId)));
 
                 mMap.setOnMapClickListener(new GoogleMap.OnMapClickListener() {
                     @Override

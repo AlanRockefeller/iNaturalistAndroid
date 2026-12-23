@@ -50,8 +50,6 @@ import com.google.android.gms.maps.SupportMapFragment;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.LatLngBounds;
 import com.google.android.gms.maps.model.TileOverlayOptions;
-import com.google.android.gms.maps.model.TileProvider;
-import com.google.android.gms.maps.model.UrlTileProvider;
 import com.google.android.gms.maps.model.VisibleRegion;
 import com.google.maps.android.data.geojson.GeoJsonFeature;
 import com.google.maps.android.data.geojson.GeoJsonLayer;
@@ -67,8 +65,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.MalformedURLException;
-import java.net.URL;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -1202,40 +1198,10 @@ public class ExploreActivity extends BaseFragmentActivity {
 
         if (mObservationsMap != null) {
             // Set the tile overlay (for the taxon's observations map)
-            TileProvider gridTileProvider = new INatTileProvider(mApp, 256, 256) {
-                @Override
-                public URL getTileUrl(int x, int y, int zoom) {
-                    if ( zoom > 10 ) {
-                        return null;
-                    }
-                    String s = String.format(Locale.ENGLISH, INaturalistService.API_HOST + "/grid/%d/%d/%d.png?%s",
-                        zoom, x, y, mSearchFilters.toUrlQueryString());
-
-                    try {
-                        return new URL(s);
-                    } catch (MalformedURLException e) {
-                        throw new AssertionError(e);
-                    }
-                }
-            };
-            TileProvider pointTileProvider = new INatTileProvider(mApp, 256, 256) {
-                @Override
-                public URL getTileUrl(int x, int y, int zoom) {
-                    if ( zoom <= 10 ) {
-                        return null;
-                    }
-                    String s = String.format(Locale.ENGLISH, INaturalistService.API_HOST + "/points/%d/%d/%d.png?%s",
-                        zoom, x, y, mSearchFilters.toUrlQueryString());
-
-                    try {
-                        return new URL(s);
-                    } catch (MalformedURLException e) {
-                        throw new AssertionError(e);
-                    }
-                }
-            };
-            mObservationsMap.addTileOverlay(new TileOverlayOptions().transparency((float)0.25).tileProvider(gridTileProvider));
-            mObservationsMap.addTileOverlay(new TileOverlayOptions().tileProvider(pointTileProvider));
+            // A new search clears the map and comes through here again, so the filters can't change under these
+            String query = mSearchFilters.toUrlQueryString();
+            mObservationsMap.addTileOverlay(new TileOverlayOptions().transparency((float)0.25).tileProvider(ObservationTileProvider.grid(mApp, query)));
+            mObservationsMap.addTileOverlay(new TileOverlayOptions().tileProvider(ObservationTileProvider.points(mApp, query)));
         }
     }
 

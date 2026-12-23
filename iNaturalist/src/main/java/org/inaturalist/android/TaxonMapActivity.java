@@ -21,10 +21,7 @@ import com.google.android.gms.maps.SupportMapFragment;
 import com.google.android.gms.maps.model.CameraPosition;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.Tile;
-import com.google.android.gms.maps.model.TileOverlay;
 import com.google.android.gms.maps.model.TileOverlayOptions;
-import com.google.android.gms.maps.model.TileProvider;
-import com.google.android.gms.maps.model.UrlTileProvider;
 import com.livefront.bridge.Bridge;
 
 import org.apache.commons.io.IOUtils;
@@ -33,8 +30,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.MalformedURLException;
-import java.net.URL;
 import java.util.Locale;
 
 public class TaxonMapActivity extends AppCompatActivity {
@@ -115,21 +110,7 @@ public class TaxonMapActivity extends AppCompatActivity {
                 mMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
 
                 // Set the tile overlay (for the taxon's observations map)
-                TileProvider tileProvider = new INatTileProvider(mApp, 256, 256) {
-                    @Override
-                    public URL getTileUrl(int x, int y, int zoom) {
-
-                        String s = String.format(Locale.ENGLISH, INaturalistService.API_HOST + "/grid/%d/%d/%d.png?taxon_id=%d&verifiable=true",
-                                zoom, x, y, mTaxonId);
-                        try {
-                            return new URL(s);
-                        } catch (MalformedURLException e) {
-                            throw new AssertionError(e);
-                        }
-                    }
-                };
-
-                TileOverlay tileOverlay = mMap.addTileOverlay(new TileOverlayOptions().tileProvider(tileProvider));
+                mMap.addTileOverlay(new TileOverlayOptions().tileProvider(ObservationTileProvider.forTaxon(mApp, 256, mTaxonId)));
 
                 if (mObservation != null) {
                     boolean markerOnly = false;
