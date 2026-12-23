@@ -8,6 +8,7 @@ import android.os.Looper;
 import android.util.LruCache;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,7 +49,7 @@ final class PlaceLookup {
     void search(Context context, String query, Result result) {
         cancel();
         main.postDelayed(() -> {
-            if (!query.matches("[0-9]{4,10}") && query.matches("[+\\-.,0-9\\s]+")) {
+            if (isCoordinates(query)) {
                 List<INatPlace> points = new ArrayList<>();
                 String[] pair = query.split("\\s*,\\s*|\\s+", -1);
                 if (pair.length == 2) {
@@ -89,17 +90,19 @@ final class PlaceLookup {
             cancel();
             result.show(batch.snapshot(), true);
         }, 7500);
-        Result receive = (items, unused) -> main.post(() -> {
-            if (!batch.accept(items)) return;
+        Result receive = (items, ok) -> main.post(() -> {
+            if (!batch.accept(items, ok)) return;
             List<INatPlace> combined = batch.snapshot();
             if (batch.done()) {
+                // Without the matches of a provider that failed, the next search should ask again
+                if (batch.complete() && !combined.isEmpty()) cache.put(key, combined);
                 cancel();
-                if (!combined.isEmpty()) cache.put(key, combined);
             }
             result.show(combined, batch.done());
         });
         jobs.add(WORKERS.submit(() -> {
             List<INatPlace> items = new ArrayList<>();
+            boolean ok = false;
             try {
                 if (Geocoder.isPresent()) {
                     Geocoder geo = new Geocoder(context, locale);
@@ -119,8 +122,9 @@ final class PlaceLookup {
                         }
                     }
                 }
+                ok = true;
             } catch (Exception unavailable) { /* Device provider may be absent or offline. */ }
-            receive.show(items, true);
+            receive.show(items, ok);
         }));
         if (query == null) return;
         HttpUrl url = new HttpUrl.Builder().scheme("https").host("api.inaturalist.org")
@@ -131,30 +135,40 @@ final class PlaceLookup {
         call = request;
         jobs.add(WORKERS.submit(() -> {
             List<INatPlace> items = new ArrayList<>();
+            boolean ok = false;
             try (Response response = request.execute()) {
                 // Some iNaturalist areas have very complex polygons. Bound JSON allocation.
                 if (response.isSuccessful() && !response.body().source().request(2 * 1024 * 1024)) {
                     JSONArray results = new JSONObject(response.body().string()).getJSONArray("results");
+                    String subtitle = context.getString(R.string.area_center);
                     for (int i = 0; i < results.length(); i++) {
-                        JSONObject area = results.getJSONObject(i);
-                        String[] center = area.optString("location").split(",");
-                        if (center.length != 2) continue;
-                        double y = Double.parseDouble(center[0]), x = Double.parseDouble(center[1]);
-                        JSONArray ring = area.getJSONObject("bounding_box_geojson")
-                                .getJSONArray("coordinates").getJSONArray(0);
-                        double radius = 0;
-                        for (int j = 0; j < ring.length(); j++) {
-                            JSONArray corner = ring.getJSONArray(j);
-                            radius = Math.max(radius, 111700 * Math.hypot(
-                                    y - corner.getDouble(1), x - corner.getDouble(0)));
-                        }
-                        add(items, area.optString("display_name"), context.getString(R.string.area_center),
-                                y, x, radius);
+                        try {
+                            addArea(items, results.getJSONObject(i), subtitle);
+                        } catch (JSONException | NumberFormatException e) { /* Skip just this area. */ }
                     }
                 }
+                ok = response.isSuccessful();
             } catch (Exception unavailable) { /* Keep native matches. */ }
-            receive.show(items, true);
+            receive.show(items, ok);
         }));
+    }
+
+    /** A postal code can also be two numbers, e.g. 94110-1234, but a latitude never has three digits. */
+    static boolean isCoordinates(String query) {
+        return query.matches("[+\\-.,0-9\\s]+") && !query.trim().matches("[0-9]{3,10}([\\s-][0-9]{2,5})?");
+    }
+
+    private static void addArea(List<INatPlace> items, JSONObject area, String subtitle) throws JSONException {
+        String[] center = area.optString("location").split(",");
+        if (center.length != 2) return;
+        double y = Double.parseDouble(center[0]), x = Double.parseDouble(center[1]);
+        JSONArray ring = area.getJSONObject("bounding_box_geojson").getJSONArray("coordinates").getJSONArray(0);
+        double radius = 0;
+        for (int j = 0; j < ring.length(); j++) {
+            JSONArray corner = ring.getJSONArray(j);
+            radius = Math.max(radius, 111700 * Math.hypot(y - corner.getDouble(1), x - corner.getDouble(0)));
+        }
+        add(items, area.optString("display_name"), subtitle, y, x, radius);
     }
 
     // A street result can still have the best town and region. Never copy its

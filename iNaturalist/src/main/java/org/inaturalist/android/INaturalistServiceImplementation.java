@@ -158,6 +158,7 @@ public class INaturalistServiceImplementation {
         boolean cancelSyncRequested = false;
         boolean syncFailed = false;
         UploadBatch batch = new UploadBatch();
+        boolean downloaded = false;
         boolean dontStopSync = false;
         mPreferences = mContext.getSharedPreferences("iNaturalistPreferences", Context.MODE_PRIVATE);
         mLogin = mPreferences.getString("username", null);
@@ -246,6 +247,7 @@ public class INaturalistServiceImplementation {
                 if (!success) throw new SyncFailedException();
                 syncObservationFields();
                 postProjectObservations();
+                downloaded = true;
 
             } else if (action.equals(ACTION_GET_HISTOGRAM)) {
                 int taxonId = intent.getIntExtra(TAXON_ID, 0);
@@ -1475,6 +1477,8 @@ public class INaturalistServiceImplementation {
                     syncRemotelyDeletedObs();
                     boolean successful = getUserObservations(0);
 
+                    downloaded = successful;
+
                     if (successful) {
                         // Update last sync time
                         long lastSync = System.currentTimeMillis();
@@ -1561,6 +1565,7 @@ public class INaturalistServiceImplementation {
                 reply.putExtra(SYNC_CANCELED, cancelSyncRequested);
                 reply.putExtra(SYNC_FAILED, syncFailed);
                 reply.putExtra(SYNC_UPLOADED, batch.completedUpload() && !syncFailed && !cancelSyncRequested);
+                reply.putExtra(SYNC_DOWNLOAD_ONLY, downloaded);
                 reply.putExtra(FIRST_SYNC, action.equals(ACTION_FIRST_SYNC));
                 reply.putExtra(SYNC_ERRORS, mResponseErrors != null ? mResponseErrors.toString() : null);
                 LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
