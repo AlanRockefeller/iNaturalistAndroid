@@ -720,9 +720,8 @@
                             android:layout_marginTop="23dp"
                             android:layout_marginEnd="@dimen/obs_detail_gutter"
                             android:layout_marginBottom="20dp">
-                            <fragment
+                            <FrameLayout
                                 android:id="@+id/location_map"
-                                android:name="com.google.android.gms.maps.SupportMapFragment"
                                 android:layout_width="fill_parent"
                                 android:layout_height="fill_parent"
                                 />

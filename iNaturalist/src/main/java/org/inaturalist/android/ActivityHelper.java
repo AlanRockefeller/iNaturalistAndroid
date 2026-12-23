@@ -412,21 +412,22 @@ public class ActivityHelper {
         return CameraUpdateFactory.newLatLngBounds(bounds, 10);
     }
 
-    public void addMapPosition(final GoogleMap map, Observation observation, BetterJSONObject observationJson) {
-        addMapPosition(map, observation, observationJson, false);
+    /** Returns the camera position for the observation, which is also applied once the map has loaded */
+    public CameraUpdate addMapPosition(final GoogleMap map, Observation observation, BetterJSONObject observationJson) {
+        return addMapPosition(map, observation, observationJson, false);
     }
 
-    public void addMapPosition(final GoogleMap map, Observation observation, BetterJSONObject observationJson, boolean markerOnly) {
-        addMapPosition(map, observation, observationJson, markerOnly, true);
+    public CameraUpdate addMapPosition(final GoogleMap map, Observation observation, BetterJSONObject observationJson, boolean markerOnly) {
+        return addMapPosition(map, observation, observationJson, markerOnly, true);
     }
 
-    public void addMapPosition(final GoogleMap map, Observation observation, BetterJSONObject observationJson, boolean markerOnly, boolean updateCamera) {
+    public CameraUpdate addMapPosition(final GoogleMap map, Observation observation, BetterJSONObject observationJson, boolean markerOnly, boolean updateCamera) {
         Double lat, lon;
         lat = observation.private_latitude == null ? observation.latitude : observation.private_latitude;
         lon = observation.private_longitude == null ? observation.longitude : observation.private_longitude;
         if (lat == null || lon == null) {
             // can't do anything
-            return;
+            return null;
         }
 
         boolean privateCoordinates = (observation.private_latitude != null) && (observation.private_longitude != null);
@@ -538,6 +539,7 @@ public class ActivityHelper {
             }
         });
 
+        return cameraUpdate;
     }
 
     public void centerObservationImmediate(final GoogleMap map, Observation observation) {

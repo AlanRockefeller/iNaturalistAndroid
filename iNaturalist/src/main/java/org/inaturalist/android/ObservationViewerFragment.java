@@ -71,10 +71,8 @@ import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
 import com.evernote.android.state.State;
 
+import com.google.android.gms.maps.CameraUpdate;
 import com.google.android.gms.maps.GoogleMap;
-import com.google.android.gms.maps.OnMapReadyCallback;
-import com.google.android.gms.maps.SupportMapFragment;
-import com.google.android.gms.maps.model.LatLng;
 import com.kenilt.circleindicator.CirclePageIndicator;
 import com.koushikdutta.urlimageviewhelper.UrlImageViewHelper;
 import com.livefront.bridge.Bridge;
@@ -159,7 +157,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 	private final static String VIEW_TYPE_INFO = "info";
 	private final static String VIEW_TYPE_COMMENTS_IDS = "comments_ids";
 	private final static String VIEW_TYPE_FAVS = "favs";
-    private GoogleMap mMap;
+    private ViewGroup mLocationMap;
     private ViewGroup mLocationMapContainer;
     private ImageView mUnknownLocationIcon;
     private TextView mLocationText;
@@ -816,17 +814,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         mTaxonicName = (TextView) mRootView.findViewById(R.id.id_sub_name);
         mIdRow = (ViewGroup) mRootView.findViewById(R.id.id_row);
         mTabHost = (TabHost) mRootView.findViewById(android.R.id.tabhost);
-        ((SupportMapFragment)getChildFragmentManager().findFragmentById(R.id.location_map)).getMapAsync(new OnMapReadyCallback() {
-            @Override
-            public void onMapReady(GoogleMap googleMap) {
-                // The page may have been swiped away while the map was loading
-                if (getActivity() == null) return;
-                mMap = googleMap;
-                if (mHelper == null) mHelper = new ActivityHelper(getActivity());
-
-                setupMap();
-            }
-        });
+        mLocationMap = (ViewGroup) mRootView.findViewById(R.id.location_map);
         mLocationMapContainer = (ViewGroup) mRootView.findViewById(R.id.location_map_container);
         mUnknownLocationContainer = (ViewGroup) mRootView.findViewById(R.id.unknown_location_container);
         mUnknownLocationIcon = (ImageView) mRootView.findViewById(R.id.unknown_location);
@@ -1643,12 +1631,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     }
 
     private void setupMap() {
-        if (mMap == null) return;
-        if (mObservation == null) return;
+        if (mObservation == null || getActivity() == null) return;
 
-        mMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
-        mMap.getUiSettings().setAllGesturesEnabled(false);
-        mMap.getUiSettings().setZoomControlsEnabled(false);
         Double lat, lon;
         Integer acc;
         lat = mObservation.private_latitude == null ? mObservation.latitude : mObservation.private_latitude;
@@ -1661,28 +1645,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         }
 
         if (lat != null && lon != null) {
-            mMap.setOnMapClickListener(new GoogleMap.OnMapClickListener() {
-                @Override
-                public void onMapClick(LatLng latLng) {
-                    Intent intent = new Intent(getActivity(), LocationDetailsActivity.class);
-                    intent.putExtra(LocationDetailsActivity.OBSERVATION, mObservation);
-                    try {
-                        JSONObject minimalJson = ObservationUtils.getMinimalObservation(new JSONObject(mObsJson));
-                        intent.putExtra(LocationDetailsActivity.OBSERVATION_JSON, minimalJson.toString());
-                    } catch (JSONException e) {
-                    }
-                    intent.putExtra(LocationDetailsActivity.READ_ONLY, true);
-                    startActivity(intent);
-                }
-            });
-
-            // Add the marker
-            mMap.clear();
-
-            if (mHelper == null) mHelper = new ActivityHelper(getActivity());
-            mHelper.addMapPosition(mMap, mObservation, mObsJson != null ? new BetterJSONObject(mObsJson) : null);
-
             mLocationMapContainer.setVisibility(View.VISIBLE);
+            showMap();
             mUnknownLocationIcon.setVisibility(View.GONE);
 
             if (((mObservation.place_guess == null) || (mObservation.place_guess.length() == 0)) &&
@@ -1728,6 +1692,60 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
             if (!mLoadingObservation) mUnknownLocationContainer.setVisibility(View.VISIBLE);
         }
+    }
+
+    /** Shows this observation on the map that the pages share, if this is the page on the screen. */
+    private void showMap() {
+        if (!isResumed() || !getUserVisibleHint() || mObservation == null) return;
+        if (mInfoTabContainer.getVisibility() != View.VISIBLE || mLocationMapContainer.getVisibility() != View.VISIBLE) return;
+
+        SharedObservationMap.show(mLocationMap, map -> {
+            map.setMapType(GoogleMap.MAP_TYPE_NORMAL);
+            map.getUiSettings().setAllGesturesEnabled(false);
+            map.getUiSettings().setZoomControlsEnabled(false);
+            map.setOnMapClickListener(latLng -> openLocationDetails());
+
+            // Add the marker
+            map.clear();
+
+            if (mHelper == null) mHelper = new ActivityHelper(getActivity());
+            CameraUpdate position = mHelper.addMapPosition(map, mObservation, mObsJson != null ? new BetterJSONObject(mObsJson) : null);
+            try {
+                // Move now, so the map doesn't load the previous observation's place or zoom first
+                if (position != null) map.moveCamera(position);
+            } catch (IllegalStateException exc) {
+                // A new map has no size yet: it moves once it has loaded
+                Logger.tag(TAG).debug(exc);
+            }
+        });
+    }
+
+    private void openLocationDetails() {
+        Intent intent = new Intent(getActivity(), LocationDetailsActivity.class);
+        intent.putExtra(LocationDetailsActivity.OBSERVATION, mObservation);
+        try {
+            // An observation that hasn't been downloaded has no JSON
+            if (mObsJson != null) {
+                JSONObject minimalJson = ObservationUtils.getMinimalObservation(new JSONObject(mObsJson));
+                intent.putExtra(LocationDetailsActivity.OBSERVATION_JSON, minimalJson.toString());
+            }
+        } catch (JSONException e) {
+        }
+        intent.putExtra(LocationDetailsActivity.READ_ONLY, true);
+        startActivity(intent);
+    }
+
+    @Override
+    public void setUserVisibleHint(boolean isVisibleToUser) {
+        super.setUserVisibleHint(isVisibleToUser);
+        // Swiped to this page
+        if (isVisibleToUser) showMap();
+    }
+
+    @Override
+    public void onStop() {
+        SharedObservationMap.hide(mLocationMap);
+        super.onStop();
     }
 
     private View createTabContent(int tabIconResource, int contentDescriptionResource) {
@@ -1797,6 +1815,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         int i = 0;
         if (tag.equals(VIEW_TYPE_INFO)) {
             mInfoTabContainer.setVisibility(View.VISIBLE);
+            showMap();
             i = 0;
         } else if (tag.equals(VIEW_TYPE_COMMENTS_IDS)) {
             mActivityTabContainer.setVisibility(View.VISIBLE);
