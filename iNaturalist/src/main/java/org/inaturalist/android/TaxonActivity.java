@@ -679,7 +679,7 @@ public class TaxonActivity extends AppCompatActivity implements TaxonomyAdapter.
         mScrollView.offsetDescendantRectToMyCoords(container, position);
         int height = mScrollView.getHeight();
         boolean near = mScrollView.getScrollY() > 0
-                ? position.top < height + height / 2
+                ? position.top - mScrollView.getScrollY() < height + height / 2
                 // The page is still short until the rest of the taxon is here, so the map may only be on screen for now
                 : position.bottom <= height && !mWaitingForTaxon;
         if (near) loadMap();
