@@ -29,10 +29,11 @@ The comparisons below are pinned to that commit, so they stay accurate as the of
   - [2427643](https://github.com/AlanRockefeller/iNaturalistAndroid/commit/24276434) Release discarded photos and route ID results to the initiating observation
 - [Fixes for long identification sessions](https://github.com/AlanRockefeller/iNaturalistAndroid/compare/3533faefd6786efe4cd9550e0731c68c68455d09...4b8d7f5f5a8a79fe83174f32f774a008c1b05c30) — 6 commits, 45 files, new in `v1.38.8-idtest.2`
 - [Large genus crash, wrong times and photo resizing](https://github.com/AlanRockefeller/iNaturalistAndroid/compare/4b8d7f5f5a8a79fe83174f32f774a008c1b05c30...8c0f1cdd46b098a922626c118a7d35fcc006d94a) — 6 commits, 13 files, new in `v1.38.8-idtest.3`
+- [Memory use on species pages, lost website edits, duplicate photos and uploads](https://github.com/AlanRockefeller/iNaturalistAndroid/compare/8c0f1cdd46b098a922626c118a7d35fcc006d94a...b69289be7bd5fc1641afda9c7b77854852e31c51) — 18 commits, 23 files, new in `v1.38.8-idtest.4`
 - [Everything else](https://github.com/AlanRockefeller/iNaturalistAndroid/compare/24276434...3533faefd6786efe4cd9550e0731c68c68455d09) — authentication (PKCE login), Google Maps, location services,
   time zones and independent builds.
-- [All changes compared with official iNaturalist Android](https://github.com/inaturalist/iNaturalistAndroid/compare/952fd84b6cdfe59c1b0a7ffae9d6cdba24ef78e7...AlanRockefeller:iNaturalistAndroid:8c0f1cdd46b098a922626c118a7d35fcc006d94a) as of the
-  `v1.38.8-idtest.3` release — 29 commits, 94 files.
+- [All changes compared with official iNaturalist Android](https://github.com/inaturalist/iNaturalistAndroid/compare/952fd84b6cdfe59c1b0a7ffae9d6cdba24ef78e7...AlanRockefeller:iNaturalistAndroid:b69289be7bd5fc1641afda9c7b77854852e31c51) as of the
+  `v1.38.8-idtest.4` release — 47 commits, 100 files.
 
 Release APKs are built from this source. GitHub Actions builds them from the public code
 using the [build workflow](.github/workflows/test-apk.yml), not on a personal computer. Each
