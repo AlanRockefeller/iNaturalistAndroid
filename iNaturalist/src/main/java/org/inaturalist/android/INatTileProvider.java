@@ -17,12 +17,14 @@ public abstract class INatTileProvider implements TileProvider {
         mWidth = width;
         mHeight = height;
     }
+    /** Null if there is nothing to show at this zoom level. */
     public abstract URL getTileUrl(int x, int y, int zoom);
 
     @Override
     public Tile getTile(int x, int y, int zoom) {
         try {
             URL url = getTileUrl(x, y, zoom);
+            if (url == null) return NO_TILE;
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
             connection.setRequestProperty("User-Agent", INaturalistServiceImplementation.getUserAgent(mApp));
             connection.setRequestProperty("X-Installation-ID", mApp.getInstallationID());
