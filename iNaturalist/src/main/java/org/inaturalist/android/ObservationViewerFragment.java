@@ -2,7 +2,6 @@ package org.inaturalist.android;
 
 import android.app.Activity;
 import android.content.BroadcastReceiver;
-import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -1034,7 +1033,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
                                 mReadOnly = false;
                                 mReloadObs = true;
-                                uri = ContentUris.withAppendedId(Observation.CONTENT_URI, mObservation.id);
+                                // It has no row on this phone, and so no URI, until that finishes
+                                uri = null;
                             }
                             c.close();
                         }
@@ -2501,7 +2501,12 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 getActivity().finish();
                 return true;
             case R.id.edit_observation:
-                intent = new Intent(Intent.ACTION_EDIT, mUri, getActivity(), ObservationEditorSlider.class);
+                Uri editUri = getLocalUri();
+                if (editUri == null) {
+                    showStillDownloading();
+                    return true;
+                }
+                intent = new Intent(Intent.ACTION_EDIT, editUri, getActivity(), ObservationEditorSlider.class);
                 if (mTaxon != null) mApp.setServiceResult(ObservationEditor.TAXON, mTaxon.toString());
                 if (mObsJson != null) intent.putExtra(ObservationEditor.OBSERVATION_JSON, ObservationUtils.getObservationForIntent(mObsJson));
                 getActivity().startActivityForResult(intent, REQUEST_CODE_EDIT_OBSERVATION);
@@ -2518,10 +2523,15 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 refreshMenu();
                 return true;
             case R.id.duplicate:
-                intent = new Intent(Intent.ACTION_EDIT, mUri, getActivity(), ObservationEditorSlider.class);
+                Uri duplicatedUri = getLocalUri();
+                if (duplicatedUri == null) {
+                    showStillDownloading();
+                    return true;
+                }
+                intent = new Intent(Intent.ACTION_EDIT, duplicatedUri, getActivity(), ObservationEditorSlider.class);
                 if (mObsJson != null) intent.putExtra(ObservationEditor.OBSERVATION_JSON, ObservationUtils.getObservationForIntent(mObsJson));
                 intent.putExtra(ObservationEditor.DUPLICATE, true);
-                intent.putExtra(ObservationEditor.DUPLICATED_URI, mUri.toString());
+                intent.putExtra(ObservationEditor.DUPLICATED_URI, duplicatedUri.toString());
                 startActivity(intent);
                 return true;
             default:
@@ -2538,21 +2548,47 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         }
     }
 
+    /**
+     * Where this observation is saved on the phone, or null if it isn't yet. The server's ID is not a row
+     * number, and using it as one opens a different observation in the editor.
+     */
+    private Uri getLocalUri() {
+        if (mObservation == null) return null;
+        if (mObservation.id == null) return mObservation._id != null ? mObservation.getUri() : mUri;
+
+        Cursor c = getActivity().getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
+                "id = ? AND (is_deleted = 0 OR is_deleted IS NULL)", new String[]{String.valueOf(mObservation.id)}, Observation.DEFAULT_SORT_ORDER);
+        Uri uri = c.moveToFirst() ? new Observation(c).getUri() : null;
+        c.close();
+        return uri;
+    }
+
+    private void showStillDownloading() {
+        Toast.makeText(getActivity().getApplicationContext(), R.string.observation_not_downloaded_yet, Toast.LENGTH_LONG).show();
+    }
+
     private void toggleFlagAsCaptive() {
         // Ask the user if he really wants to mark observation as captive
         mHelper.confirm(getString(R.string.flag_as_captive), getString(R.string.are_you_sure_you_want_to_flag_as_captive_no_close),
                 new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
+                        Uri localUri = mReadOnly ? null : getLocalUri();
+                        if (!mReadOnly && localUri == null) {
+                            showStillDownloading();
+                            return;
+                        }
+
                         mFlagAsCaptive = !mFlagAsCaptive;
                         refreshDataQuality();
                         refreshMenu();
 
                         if (!mReadOnly) {
-                            // Local observation - just update the local DB instance
-                            ContentValues cv = mObservation.getContentValues();
+                            // Local observation - just update the local DB instance. Only this field: the
+                            // observation shown here can differ from the saved one (e.g. obscured coordinates).
+                            ContentValues cv = new ContentValues();
                             cv.put(Observation.CAPTIVE, true);
-                            int count = getActivity().getContentResolver().update(mObservation.getUri(), cv, null, null);
+                            getActivity().getContentResolver().update(localUri, cv, null, null);
                             return;
                         }
 
@@ -2860,7 +2896,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 // Reload entire observation details (not just the comments/favs)
                 mObservation = observation;
                 if (!mReadOnly) {
-                    mUri = mObservation.getUri();
+                    // This copy came from the server, so it doesn't know its row on this phone
+                    mUri = getLocalUri();
+                    if (mUri != null) mObservation._id = Integer.valueOf(mUri.getLastPathSegment());
                     getActivity().getIntent().setData(mUri);
                 }
             }
@@ -2906,10 +2944,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
                 mReloadTaxon = false;
 
-                if (!mReadOnly) {
+                if (!mReadOnly && mUri != null) {
                     // Update observation's taxon in DB
-                    ContentValues cv = mObservation.getContentValues();
-                    getActivity().getContentResolver().update(mUri, cv, null, null);
+                    getActivity().getContentResolver().update(mUri, ObservationUtils.getTaxonValues(observation), null, null);
                     Logger.tag(TAG).debug("ObservationViewerFragment - ObservationReceiver - update obs: " + mObservation.id + ":" + mObservation.preferred_common_name + ":" + mObservation.taxon_id);
                 }
             }
@@ -3111,8 +3148,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
                 if (!mReadOnly && mUri != null) {
                     // Update observation's taxon in DB
-                    ContentValues cv = mObservation.getContentValues();
-                    getActivity().getContentResolver().update(mUri, cv, null, null);
+                    getActivity().getContentResolver().update(mUri, ObservationUtils.getTaxonValues(observation), null, null);
                     Logger.tag(TAG).debug("ObservationViewerFragment - ObservationReceiver - update obs: " + mObservation.id + ":" + mObservation.preferred_common_name + ":" + mObservation.taxon_id);
                 }
 
@@ -3489,19 +3525,29 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         replacedPhotos.add(new Pair<Uri, Long>(Uri.parse(innerParts[0]), Long.valueOf(innerParts[1])));
                     }
 
+                    boolean failedReplacing = false;
                     for (Pair<Uri, Long> replacedPhoto : replacedPhotos) {
                         int index = replacedPhoto.second.intValue();
                         Uri photoUri = replacedPhoto.first;
 
+                        // Edited and then deleted: the original is deleted below, so don't save the edit
+                        if (index == deletePhotoIndex) continue;
+
+                        // Add the new photo first: the old one may only go once its replacement is saved
+                        Uri createdUri = createObservationPhotoForPhoto(photoUri, index, false);
+                        if (createdUri == null) {
+                            Logger.tag(TAG).error("Failed to save the edited photo, keeping the old one at index " + index);
+                            failedReplacing = true;
+                            continue;
+                        }
+
                         // Delete old photo
                         Logger.tag(TAG).debug(String.format(Locale.ENGLISH, "Replacing/deleting previous photo at index: %d: %s", index, photoUri));
                         deletePhoto(index, false);
-
-                        // Add new photo instead
-                        Uri createdUri = createObservationPhotoForPhoto(photoUri, index, false);
                     }
 
                     reloadPhotos();
+                    if (failedReplacing) mHelper.alert(getString(R.string.couldnt_save_edited_photo));
                 }
 
                 if (setFirstPhotoIndex > -1) {

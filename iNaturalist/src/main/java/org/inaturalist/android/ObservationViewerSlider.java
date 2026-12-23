@@ -13,6 +13,7 @@ import android.os.Parcelable;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -60,6 +61,11 @@ public class ObservationViewerSlider extends AppCompatActivity {
         // Instantiate a ViewPager and a PagerAdapter.
         mPager = (ViewPager) findViewById(R.id.pager);
         mPagerAdapter = new ScreenSlidePagerAdapter(getSupportFragmentManager());
+        if (mPagerAdapter.getCount() == 0) {
+            Toast.makeText(getApplicationContext(), R.string.couldnt_open_observation, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         mPager.setAdapter(mPagerAdapter);
         mPager.setCurrentItem(mLastPosition);
 
@@ -113,7 +119,8 @@ public class ObservationViewerSlider extends AppCompatActivity {
 
                 if (shouldRefresh) {
                     // Moved back from obs editor into a different observation
-                    mPager.setCurrentItem(mPagerAdapter.getObsPosition(Uri.parse(obsUri)), false);
+                    int newPosition = mPagerAdapter.getObsPosition(Uri.parse(obsUri));
+                    if (newPosition != -1) mPager.setCurrentItem(newPosition, false);
                 } else {
                     // Same observation - just pass through the activity result
                     fragment.onActivityResult(requestCode, resultCode, data);
@@ -220,6 +227,15 @@ public class ObservationViewerSlider extends AppCompatActivity {
 
                 // Find initial position according to the URI the activity was launched with
                 mLastPosition = isExternalId ? getObsPosition(obsId, true) : getObsPosition(getIntent().getData());
+                if (mLastPosition == -1) {
+                    // Not in the list: show it on its own, never another one
+                    Logger.tag(TAG).error("Observation is not in the list: " + uri + "; " + obsId);
+                    String column = isExternalId ? Observation.ID : Observation._ID;
+                    mCursor.close();
+                    mCursor = ObservationUtils.querySingle(getContentResolver(), column, obsId, currentUser);
+                    mLastPosition = 0;
+                    mNoMoreObsLeft = true;
+                }
                 Logger.tag(TAG).debug("Constructor 5 " + isExternalId + "; " + obsId + ": " + mLastPosition);
 
                 mGetAdditionalObsReceiver = new GetAdditionalObsReceiver();
@@ -268,15 +284,7 @@ public class ObservationViewerSlider extends AppCompatActivity {
             return getObsPosition(initialObsId, false);
         }
         public int getObsPosition(int initialObsId, boolean isExternal) {
-            mCursor.moveToFirst();
-            do {
-                Long obsId = mCursor.getLong(mCursor.getColumnIndexOrThrow(isExternal ? Observation.ID : Observation._ID));
-                if (obsId == initialObsId) {
-                    break;
-                }
-            } while (mCursor.moveToNext());
-
-            return mCursor.getPosition();
+            return ObservationUtils.findRow(mCursor, isExternal ? Observation.ID : Observation._ID, initialObsId);
         }
 
         public Uri getObsUriByPosition(int position) {
