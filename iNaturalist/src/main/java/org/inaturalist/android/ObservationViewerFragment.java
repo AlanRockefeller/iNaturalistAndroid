@@ -71,6 +71,7 @@ import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
 import com.evernote.android.state.State;
 
+import com.google.android.gms.maps.CameraUpdate;
 import com.google.android.gms.maps.GoogleMap;
 import com.kenilt.circleindicator.CirclePageIndicator;
 import com.koushikdutta.urlimageviewhelper.UrlImageViewHelper;
@@ -1708,9 +1709,14 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             map.clear();
 
             if (mHelper == null) mHelper = new ActivityHelper(getActivity());
-            // Leave the previous observation's place now, not when this one's map has loaded
-            mHelper.centerObservationImmediate(map, mObservation);
-            mHelper.addMapPosition(map, mObservation, mObsJson != null ? new BetterJSONObject(mObsJson) : null);
+            CameraUpdate position = mHelper.addMapPosition(map, mObservation, mObsJson != null ? new BetterJSONObject(mObsJson) : null);
+            try {
+                // Move now, so the map doesn't load the previous observation's place or zoom first
+                if (position != null) map.moveCamera(position);
+            } catch (IllegalStateException exc) {
+                // A new map has no size yet: it moves once it has loaded
+                Logger.tag(TAG).debug(exc);
+            }
         });
     }
 
