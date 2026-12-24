@@ -780,7 +780,11 @@ public class Observation implements BaseColumns, Serializable {
             this.rank_level = server.rank_level;
             this.owners_identification_from_vision = server.owners_identification_from_vision;
         }
-        if (before == null) return nextBefore;
+        if (before == null) {
+            // Nor may it show a location that was hidden on the website in the meantime
+            if (hiddenLevel(server.geoprivacy) > hiddenLevel(this.geoprivacy)) this.geoprivacy = server.geoprivacy;
+            return nextBefore;
+        }
 
         if (!ObservationEdits.differ(before, now, DESCRIPTION)) this.description = server.description;
         if (!ObservationEdits.differ(before, now, GEOPRIVACY)) this.geoprivacy = server.geoprivacy;
@@ -811,6 +815,10 @@ public class Observation implements BaseColumns, Serializable {
             ObservationEdits.copy(ObservationEdits.fields(this), nextBefore, TIME_ZONE);
         }
         return nextBefore;
+    }
+
+    private static int hiddenLevel(String geoprivacy) {
+        return "private".equals(geoprivacy) ? 2 : "obscured".equals(geoprivacy) ? 1 : 0;
     }
 
     // Returns true if observation was modified because of the merge

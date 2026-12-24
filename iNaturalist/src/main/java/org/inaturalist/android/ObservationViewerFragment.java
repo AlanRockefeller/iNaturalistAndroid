@@ -733,7 +733,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         resizeFavList();
         refreshAttributes();
 
-        if (mCommentRefreshPending && mCommentsIds != null) {
+        if (mCommentRefreshPending && (mCommentsIds != null || mActivityLoadFailed)) {
             // The reply to a comment may have come while this wasn't shown. Keep the current list visible until then.
             loadCommentIdList();
             mLoadingActivity.setVisibility(View.VISIBLE);

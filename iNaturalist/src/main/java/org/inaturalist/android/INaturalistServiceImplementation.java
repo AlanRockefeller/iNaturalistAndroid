@@ -976,7 +976,7 @@ public class INaturalistServiceImplementation {
                 try {
                     added = addComment(observationId, body);
                 } finally {
-                    UnsentText.commentDone(mApp, intent.getStringExtra(UNSENT_KEY), body, added);
+                    UnsentText.commentDone(mApp, intent.getStringExtra(UNSENT_KEY), added);
                 }
                 if (!added) showToast(R.string.comment_unconfirmed);
 
@@ -5357,7 +5357,11 @@ public class INaturalistServiceImplementation {
                     new String[]{String.valueOf(observationId), String.valueOf(field.field_id)}, ProjectFieldValue.DEFAULT_SORT_ORDER)) {
                 if (c.getCount() > 0) return;
             }
-            mContext.getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+            // An open editor refers to the row, so don't replace it
+            if (mContext.getContentResolver().update(ProjectFieldValue.CONTENT_URI, cv, "observation_id = ? AND field_id = ?",
+                    new String[]{String.valueOf(observationId), String.valueOf(field.field_id)}) == 0) {
+                mContext.getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+            }
         }
     }
 

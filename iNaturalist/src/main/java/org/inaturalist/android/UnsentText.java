@@ -15,8 +15,8 @@ import java.util.UUID;
 
 /** Keeps the text of a comment or identification until the server has confirmed it, or the user signs out. */
 final class UnsentText {
-    /** New comments that wait for a reply (key and text). Unlike an edit, a second one doesn't replace the first. */
-    private static final List<String> sSending = new ArrayList<>();
+    /** Text of new comments that wait for a reply, by token. Unlike an edit, a second one doesn't replace the first. */
+    private static final Map<String, String> sSending = new HashMap<>();
 
     /** Token of the last edit that was sent, for each key */
     private static final Map<String, String> sEdits = new HashMap<>();
@@ -39,9 +39,17 @@ final class UnsentText {
         return ((INaturalistApp) context.getApplicationContext()).currentUserLogin() + "_" + about;
     }
 
+    private static String newToken(String key) {
+        return key + "\n" + UUID.randomUUID();
+    }
+
+    private static String key(String token) {
+        return token.substring(0, token.lastIndexOf('\n'));
+    }
+
     /** @return token for sent */
     static synchronized String keep(Context context, String about, String text) {
-        String key = key(context, about), token = key + "\n" + UUID.randomUUID();
+        String key = key(context, about), token = newToken(key);
         prefs(context).edit().putString(key, text).apply();
         sEdits.put(key, token);
         return token;
@@ -58,7 +66,7 @@ final class UnsentText {
     /** Leaves text alone that was sent after the confirmed one */
     static synchronized void sent(Context context, String token) {
         if (token == null) return;
-        String key = token.substring(0, token.lastIndexOf('\n'));
+        String key = key(token);
         if (!token.equals(sEdits.get(key))) return;
         sEdits.remove(key);
         prefs(context).edit().remove(key).apply();
@@ -81,9 +89,12 @@ final class UnsentText {
     }
 
     private static List<String> notSending(String key, List<String> comments) {
-        List<String> sending = new ArrayList<>(sSending), rest = new ArrayList<>();
+        List<String> sending = new ArrayList<>(), rest = new ArrayList<>();
+        for (Map.Entry<String, String> comment : sSending.entrySet()) {
+            if (key(comment.getKey()).equals(key)) sending.add(comment.getValue());
+        }
         for (String comment : comments) {
-            if (!sending.remove(key + "\n" + comment)) rest.add(comment);
+            if (!sending.remove(comment)) rest.add(comment);
         }
         return rest;
     }
@@ -97,17 +108,18 @@ final class UnsentText {
 
     /**
      * @param unsent what unsentComment returned when the user started to write
-     * @return key for commentDone. Another account may be signed in by then.
+     * @return token for commentDone. Another account may be signed in by then.
      */
     static synchronized String sendComment(Context context, int observationId, String unsent, String text) {
         discardComment(context, observationId, unsent);
         String key = key(context, newComments(observationId));
         List<String> comments = comments(context, key);
         comments.add(text);
-        sSending.add(key + "\n" + text);
+        String token = newToken(key);
+        sSending.put(token, text);
         sToAnswer.add(observationId);
         saveComments(context, key, comments);
-        return key;
+        return token;
     }
 
     static synchronized void discardComment(Context context, int observationId, String unsent) {
@@ -118,10 +130,11 @@ final class UnsentText {
         saveComments(context, key, comments);
     }
 
-    static synchronized void commentDone(Context context, String key, String text, boolean sent) {
-        if (key == null) return;
-        sSending.remove(key + "\n" + text);
-        if (!sent) return;
+    static synchronized void commentDone(Context context, String token, boolean sent) {
+        String text = sSending.remove(token);
+        // Signed out since then, or not sent from the screen
+        if (text == null || !sent) return;
+        String key = key(token);
         List<String> comments = comments(context, key);
         if (comments.remove(text)) saveComments(context, key, comments);
     }
