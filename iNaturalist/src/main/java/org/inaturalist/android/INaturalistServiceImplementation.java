@@ -2805,7 +2805,8 @@ public class INaturalistServiceImplementation {
         // Next, add new project observations
         c = mContext.getContentResolver().query(ProjectObservation.CONTENT_URI,
                 ProjectObservation.PROJECTION,
-                "is_new = 1",
+                // Not those that were set aside, see ObservationProvider
+                "is_new = 1 AND observation_id > 0",
                 null,
                 ProjectObservation.DEFAULT_SORT_ORDER);
 

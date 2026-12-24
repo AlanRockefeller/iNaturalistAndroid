@@ -3068,7 +3068,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             // A failed one shows nothing, so one that was started earlier may still arrive and be shown
             if (observation != null) {
                 mLastLoadOrder = loadOrder;
-                if (!mCommentRefreshPending) BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
+                boolean taxonPending = mReloadTaxon && loadOrder <= mReloadTaxonAfter;
+                if (!mCommentRefreshPending && !taxonPending) BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
             }
 
             if (mObservation == null) {
