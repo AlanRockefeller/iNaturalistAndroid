@@ -8,6 +8,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.sql.Timestamp;
+import java.util.Iterator;
 
 /**
  * Remembers how an observation looked before it was edited here, until the edit is uploaded. By comparing with that,
@@ -67,6 +68,16 @@ final class ObservationEdits {
             if (!before.optString(name, "").equals(now.optString(name, ""))) return true;
         }
         return false;
+    }
+
+    /** @return what was uploaded, but with the values that were only downloaded since then, so that they don't count as edits */
+    static JSONObject withDownloaded(JSONObject uploaded, JSONObject downloaded, JSONObject now) {
+        JSONObject result = new JSONObject();
+        for (Iterator<String> names = uploaded.keys(); names.hasNext(); ) {
+            String name = names.next();
+            copy(differ(downloaded, now, name) ? uploaded : now, result, name);
+        }
+        return result;
     }
 
     static void copy(JSONObject from, JSONObject to, String name) {
@@ -133,16 +144,21 @@ final class ObservationEdits {
         prefs(context).edit().clear().commit();
     }
 
-    /** A species that came from the server was saved in a row that is waiting to upload. It is not an edit. */
-    static void takeServerTaxon(Context context, int id, ContentValues values) {
+    /** A species or license that came from the server was saved in a row that is waiting to upload. It is not an edit. */
+    static void takeServerValues(Context context, int id, ContentValues values) {
+        boolean taxon = values.containsKey(Observation.TAXON_ID), license = values.containsKey(Observation.LICENSE);
+        if (!taxon && !license) return;
         JSONObject saved = read(context, id);
         if (saved.length() == 0) return;
         try {
             // Either one may be used after an interrupted save
             for (JSONObject fields : new JSONObject[]{saved, saved.optJSONObject(NEXT)}) {
                 if (fields == null || !fields.has(Observation.DESCRIPTION)) continue;
-                fields.put(Observation.TAXON_ID, text(values.get(Observation.TAXON_ID)));
-                fields.put(Observation.SPECIES_GUESS, text(values.get(Observation.SPECIES_GUESS)));
+                if (taxon) {
+                    fields.put(Observation.TAXON_ID, text(values.get(Observation.TAXON_ID)));
+                    fields.put(Observation.SPECIES_GUESS, text(values.get(Observation.SPECIES_GUESS)));
+                }
+                if (license) fields.put(Observation.LICENSE, text(values.get(Observation.LICENSE)));
             }
         } catch (JSONException e) {
             throw new IllegalStateException(e);

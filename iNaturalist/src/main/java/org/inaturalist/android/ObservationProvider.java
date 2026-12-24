@@ -1,6 +1,7 @@
 package org.inaturalist.android;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import org.apache.commons.lang3.StringUtils;
 import org.tinylog.Logger;
@@ -413,8 +414,11 @@ public class ObservationProvider extends ContentProvider {
         throw new SQLException("Failed to insert row into " + uri);
     }
 
-    /** The highest local number of an observation since the app was started */
-    private static long sLastObservationId = 0;
+    /**
+     * The highest local number of an observation since the app was started. Numbers start far above the IDs on the server,
+     * because fields and projects of a new observation refer to its local number, in the same column as to an ID.
+     */
+    private static long sLastObservationId = 2000000000;
 
     private static void rememberLastObservationId(SQLiteDatabase db) {
         try (Cursor c = db.rawQuery("SELECT MAX(_id) FROM " + Observation.TABLE_NAME, null)) {
@@ -430,21 +434,12 @@ public class ObservationProvider extends ContentProvider {
         synchronized (ObservationEdits.class) {
             if (values.get(Observation._ID) == null) {
                 rememberLastObservationId(db);
-                long id = sLastObservationId + 1;
-                // Fields of a new observation refer to its local number, so it must not look like the ID of another one
-                while (values.get(Observation.ID) == null && isServerId(db, id)) id++;
-                values.put(Observation._ID, id);
+                values.put(Observation._ID, sLastObservationId + 1);
             }
             long rowId = db.insertOrThrow(Observation.TABLE_NAME, BaseColumns._ID, values);
             // Left from before the app was started
             ObservationEdits.clear(getContext(), String.valueOf(rowId));
             return rowId;
-        }
-    }
-
-    private static boolean isServerId(SQLiteDatabase db, long id) {
-        try (Cursor c = db.query(Observation.TABLE_NAME, new String[]{Observation._ID}, "id = ?", new String[]{String.valueOf(id)}, null, null, null, "1")) {
-            return c.moveToFirst();
         }
     }
 
@@ -462,8 +457,15 @@ public class ObservationProvider extends ContentProvider {
             // TODO delete associated observation photos
             synchronized (ObservationEdits.class) {
                 rememberLastObservationId(db);
+                List<String> ids = new ArrayList<>();
+                if (where != null) {
+                    try (Cursor c = db.query(Observation.TABLE_NAME, new String[]{Observation._ID}, where, whereArgs, null, null, null)) {
+                        while (c.moveToNext()) ids.add(c.getString(0));
+                    }
+                }
                 count = db.delete(Observation.TABLE_NAME, where, whereArgs);
                 if (where == null) ObservationEdits.clearAll(getContext());
+                for (String deleted : ids) ObservationEdits.clear(getContext(), deleted);
             }
             contentUri = Observation.CONTENT_URI;
             break;
@@ -603,7 +605,8 @@ public class ObservationProvider extends ContentProvider {
 
     /** So that they can't end up with another observation that gets this number, or has it as its ID on the server */
     private static void deleteFieldsOfNew(SQLiteDatabase db, String id) {
-        // If another one has it as its ID, only what is still to be uploaded: that must not be sent to the other one
+        // An observation from before local numbers started above the IDs on the server can share its number with one of
+        // those. Then only what is still to be uploaded is deleted, as it must not be sent to the other one.
         String where = "observation_id = ? AND (%s OR NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " WHERE id = ?))";
         db.delete(ProjectFieldValue.TABLE_NAME, String.format(where, "_synced_at IS NULL OR _updated_at > _synced_at"), new String[]{id, id});
         db.delete(ProjectObservation.TABLE_NAME, String.format(where, "is_new = 1"), new String[]{id, id});
@@ -694,11 +697,11 @@ public class ObservationProvider extends ContentProvider {
                 }
 
                 // Only once the observation is saved. If the app is stopped in between, a copy that was not cleared is
-                // replaced at the next edit, and a species that was not copied is kept as if it was chosen here.
+                // replaced at the next edit, and a server value that was not copied is kept as if it was chosen here.
                 if (count > 0 && isSynced) {
                     ObservationEdits.clear(getContext(), id);
-                } else if (count > 0 && !isEdit && values.containsKey(Observation.TAXON_ID) && !values.containsKey(Observation.DESCRIPTION)) {
-                    ObservationEdits.takeServerTaxon(getContext(), Integer.parseInt(id), values);
+                } else if (count > 0 && !isEdit && !values.containsKey(Observation.DESCRIPTION)) {
+                    ObservationEdits.takeServerValues(getContext(), Integer.parseInt(id), values);
                 }
             }
 
