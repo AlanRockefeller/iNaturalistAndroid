@@ -6809,9 +6809,11 @@ public class INaturalistServiceImplementation {
     }
 
     /** The edit stays waiting to be uploaded, on top of what the server has now */
-    private void keepEditMadeDuringUpload(int internalId, JSONObject uploaded, Observation server) {
+    private void keepEditMadeDuringUpload(int internalId, String uuid, JSONObject uploaded, Observation server) {
         Observation edited;
         while ((edited = readObservation(internalId)) != null) {
+            // The number of a deleted observation is used again for the next new one
+            if ((uuid != null) && !uuid.equals(edited.uuid)) return;
             Logger.tag(TAG).info("Observation " + internalId + " was edited while it was being uploaded");
             JSONObject before = edited.mergeKeepingEdits(uploaded, server);
             ContentValues cv = edited.getContentValues(true);
@@ -6885,11 +6887,12 @@ public class INaturalistServiceImplementation {
             Observation jsonObservation = new Observation(o);
             Logger.tag(TAG).debug("handleObservationResponse: jsonObservation: " + jsonObservation);
             JSONObject uploaded = ObservationEdits.fields(observation);
+            String uuid = observation.uuid;
             observation.merge(jsonObservation);
             Logger.tag(TAG).debug("handleObservationResponse: merged obs: " + observation);
             ContentValues cv = observation.getContentValues();
             cv.put(Observation._SYNCED_AT, System.currentTimeMillis());
-            if (!updateIfUnchanged(observation, cv)) keepEditMadeDuringUpload(observation._id, uploaded, jsonObservation);
+            if (!updateIfUnchanged(observation, cv)) keepEditMadeDuringUpload(observation._id, uuid, uploaded, jsonObservation);
         } catch (JSONException e) {
             Logger.tag(TAG).error(e);
             return false;

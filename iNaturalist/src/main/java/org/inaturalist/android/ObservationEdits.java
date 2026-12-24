@@ -135,14 +135,18 @@ final class ObservationEdits {
 
     /** A species that came from the server was saved in a row that is waiting to upload. It is not an edit. */
     static void takeServerTaxon(Context context, int id, ContentValues values) {
-        JSONObject fields = read(context, id);
-        if (!fields.has(Observation.DESCRIPTION)) return;
+        JSONObject saved = read(context, id);
+        if (saved.length() == 0) return;
         try {
-            fields.put(Observation.TAXON_ID, text(values.get(Observation.TAXON_ID)));
-            fields.put(Observation.SPECIES_GUESS, text(values.get(Observation.SPECIES_GUESS)));
+            // Either one may be used after an interrupted save
+            for (JSONObject fields : new JSONObject[]{saved, saved.optJSONObject(NEXT)}) {
+                if (fields == null || !fields.has(Observation.DESCRIPTION)) continue;
+                fields.put(Observation.TAXON_ID, text(values.get(Observation.TAXON_ID)));
+                fields.put(Observation.SPECIES_GUESS, text(values.get(Observation.SPECIES_GUESS)));
+            }
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
-        save(context, id, fields);
+        save(context, id, saved);
     }
 }

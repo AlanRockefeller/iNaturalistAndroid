@@ -434,9 +434,11 @@ public class ObservationProvider extends ContentProvider {
         case Observation.OBSERVATION_ID_URI_CODE:
             id = uri.getPathSegments().get(1);
             contentUri = Observation.CONTENT_URI;
+            boolean wasNew = isNew(db, id);
             count = db.delete(Observation.TABLE_NAME, Observation._ID + "=" + id
                     + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
             if (count > 0) ObservationEdits.clear(getContext(), id);
+            if (count > 0 && wasNew) deleteFieldsOfNew(db, id);
             delete(ObservationPhoto.CONTENT_URI, ObservationPhoto._OBSERVATION_ID + "=" + id, null);
             delete(ObservationSound.CONTENT_URI, ObservationSound._OBSERVATION_ID + "=" + id, null);
             break;
@@ -544,6 +546,20 @@ public class ObservationProvider extends ContentProvider {
         }
     }
 
+    /** Doesn't have an ID from the server yet. Its projects and fields refer to the local number then. */
+    private static boolean isNew(SQLiteDatabase db, String id) {
+        try (Cursor c = db.query(Observation.TABLE_NAME, new String[]{Observation._ID}, "_id = ? AND id IS NULL", new String[]{id}, null, null, null)) {
+            return c.moveToFirst();
+        }
+    }
+
+    /** So that they can't end up with another observation that gets this number, or has it as its ID on the server */
+    private static void deleteFieldsOfNew(SQLiteDatabase db, String id) {
+        String where = "observation_id = ? AND NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " WHERE id = ?)";
+        db.delete(ProjectFieldValue.TABLE_NAME, where, new String[]{id, id});
+        db.delete(ProjectObservation.TABLE_NAME, where, new String[]{id, id});
+    }
+
     @Override
     public int update(Uri uri, ContentValues values, String where, String[] whereArgs) {
         SQLiteDatabase db = mOpenHelper.getWritableDatabase();
@@ -582,7 +598,9 @@ public class ObservationProvider extends ContentProvider {
         case Observation.OBSERVATION_ID_URI_CODE:
             id = uri.getPathSegments().get(1);
             contentUri = Observation.CONTENT_URI;
+            boolean wasNew;
             synchronized (ObservationEdits.class) {
+                wasNew = values.get(Observation.ID) != null && isNew(db, id);
                 if (isEdit) {
                     rememberBeforeEdit(db, id);
                     // The editor may have been opened before the upload that gave the observation its ID
@@ -613,8 +631,9 @@ public class ObservationProvider extends ContentProvider {
             }
 
 
-            // update foreign key in project_observations / project_field_values
-            if ((count > 0) && (values.containsKey(Observation.ID)) && (values.get(Observation.ID) != null)) {
+            // update foreign key in project_observations / project_field_values. Once the observation has its ID, rows
+            // with this number would belong to another one.
+            if ((count > 0) && wasNew) {
                 ContentValues cv = new ContentValues();
                 cv.put(ProjectObservation.OBSERVATION_ID, values.getAsInteger(Observation.ID));
                 Logger.tag(TAG).debug("Update project observation from " + id + " to " + values.getAsInteger(Observation.ID));

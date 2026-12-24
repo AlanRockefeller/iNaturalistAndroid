@@ -15,16 +15,21 @@ final class UnsentText {
         return context.getSharedPreferences("unsent_text", Context.MODE_PRIVATE);
     }
 
+    /** Another account must not see it. Not every change of account signs out first. */
+    private static String key(Context context, String about) {
+        return ((INaturalistApp) context.getApplicationContext()).currentUserLogin() + "_" + about;
+    }
+
     static synchronized void keep(Context context, String about, String text) {
-        prefs(context).edit().putString(about, text).apply();
+        prefs(context).edit().putString(key(context, about), text).apply();
     }
 
     static String get(Context context, String about) {
-        return prefs(context).getString(about, null);
+        return prefs(context).getString(key(context, about), null);
     }
 
     static synchronized void discard(Context context, String about) {
-        prefs(context).edit().remove(about).apply();
+        prefs(context).edit().remove(key(context, about)).apply();
     }
 
     /** Leaves text alone that was written after the confirmed one was sent */
