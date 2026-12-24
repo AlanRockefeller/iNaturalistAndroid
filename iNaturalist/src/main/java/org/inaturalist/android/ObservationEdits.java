@@ -8,7 +8,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.Set;
 
 /**
  * Remembers how an observation looked before it was edited here, until the edit is uploaded. By comparing with that,
@@ -138,6 +140,12 @@ final class ObservationEdits {
 
     static void clear(Context context, String id) {
         if (prefs(context).contains(id)) prefs(context).edit().remove(id).commit();
+    }
+
+    static void clearExcept(Context context, Set<String> ids) {
+        for (String id : new ArrayList<>(prefs(context).getAll().keySet())) {
+            if (!ids.contains(id)) clear(context, id);
+        }
     }
 
     static void clearAll(Context context) {

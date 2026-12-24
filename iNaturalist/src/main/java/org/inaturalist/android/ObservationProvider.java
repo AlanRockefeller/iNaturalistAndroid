@@ -1,7 +1,9 @@
 package org.inaturalist.android;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.commons.lang3.StringUtils;
 import org.tinylog.Logger;
@@ -71,6 +73,27 @@ public class ObservationProvider extends ContentProvider {
             db.execSQL(ProjectObservation.sqlCreate());
             db.execSQL(ProjectField.sqlCreate());
             db.execSQL(ProjectFieldValue.sqlCreate());
+        }
+
+        /** Once after the app was started, so nothing is using these rows yet */
+        @Override
+        public void onOpen(SQLiteDatabase db) {
+            super.onOpen(db);
+            if (db.isReadOnly()) return;
+
+            // Fields and projects of a new observation that was deleted before its rows were deleted with it. They
+            // must not end up with an observation that has the same number as its ID on the server.
+            String noOwner = " AND NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o.id = %1$s.observation_id"
+                    + " OR (o.id IS NULL AND o._id = %1$s.observation_id))";
+            db.delete(ProjectFieldValue.TABLE_NAME, "(_synced_at IS NULL OR _updated_at > _synced_at)" + String.format(noOwner, ProjectFieldValue.TABLE_NAME), null);
+            db.delete(ProjectObservation.TABLE_NAME, "is_new = 1" + String.format(noOwner, ProjectObservation.TABLE_NAME), null);
+
+            // The app may have been stopped between deleting an observation and its copy
+            Set<String> ids = new HashSet<>();
+            try (Cursor c = db.query(Observation.TABLE_NAME, new String[]{Observation._ID}, null, null, null, null, null)) {
+                while (c.moveToNext()) ids.add(c.getString(0));
+            }
+            ObservationEdits.clearExcept(mContext, ids);
         }
 
         @Override
