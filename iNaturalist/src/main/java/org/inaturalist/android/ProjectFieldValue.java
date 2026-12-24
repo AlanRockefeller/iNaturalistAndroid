@@ -27,6 +27,8 @@ public class ProjectFieldValue implements BaseColumns, Serializable {
     public Integer observation_id;
     public Integer field_id;
     public String value;
+    /** The value when it was read from the database, or last saved there */
+    public String saved_value;
 
     public static final String TAG = "ProjectFieldValue";
     public static final String TABLE_NAME = "project_field_values";
@@ -92,7 +94,7 @@ public class ProjectFieldValue implements BaseColumns, Serializable {
         this.observation_id = bc.getInteger(OBSERVATION_ID);
         this.updated_at = bc.getTimestamp(UPDATED_AT);
         this.field_id = bc.getInteger(FIELD_ID);
-        this.value = bc.getString(VALUE);
+        this.value = this.saved_value = bc.getString(VALUE);
     }
 
     public ProjectFieldValue(BetterJSONObject o) {

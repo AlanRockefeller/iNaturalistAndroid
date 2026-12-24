@@ -187,6 +187,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     @State(AndroidStateBundlers.BetterJSONListBundler.class) public ArrayList<BetterJSONObject> mCommentsIds = null;
     @State public int mIdCount = 0;
     @State public boolean mCommentRefreshPending = false;
+    private long mLastLoadOrder = 0;
     private ArrayList<Integer> mProjectIds;
     private ViewGroup mActivityTabContainer;
     private ViewGroup mInfoTabContainer;
@@ -2186,8 +2187,11 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                                     locationLabel = TaxonUtils.getTaxonName(getActivity(), mTaxon);
                                 }
 
-                                double latitude = (mObservation.geoprivacy == null) || (mObservation.geoprivacy.equals("open")) ? mObservation.latitude : mObservation.private_latitude;
-                                double longitude = (mObservation.geoprivacy == null) || (mObservation.geoprivacy.equals("open")) ? mObservation.longitude : mObservation.private_longitude;
+                                // Without private coordinates the others are the real ones
+                                boolean open = (mObservation.geoprivacy == null) || mObservation.geoprivacy.equals("open")
+                                        || (mObservation.private_latitude == null) || (mObservation.private_longitude == null);
+                                double latitude = open ? mObservation.latitude : mObservation.private_latitude;
+                                double longitude = open ? mObservation.longitude : mObservation.private_longitude;
 
                                 String uri = String.format(Locale.ENGLISH, "geo:0,0?q=%f,%f(%s)", latitude, longitude, locationLabel);
                                 Intent mapIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
@@ -3047,6 +3051,11 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 mCommentRefreshPending = (mObservation != null) && (mObservation.id != null) && (UnsentText.commentsToAnswer(mObservation.id) > 0);
             }
             if (!mCommentRefreshPending) BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
+
+            // Loaded before what is shown now
+            long loadOrder = intent.getLongExtra(INaturalistService.LOAD_ORDER, Long.MAX_VALUE);
+            if (loadOrder < mLastLoadOrder) return;
+            mLastLoadOrder = loadOrder;
 
             mLoadingObservation = false;
 

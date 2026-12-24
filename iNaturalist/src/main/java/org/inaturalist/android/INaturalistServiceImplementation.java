@@ -86,6 +86,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -287,7 +288,7 @@ public class INaturalistServiceImplementation {
                 addIdentification(observationId, taxonId, null, disagreement, false);
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false));
+                loadAndReply(observationId, false, false);
 
             } else if (action.equals(ACTION_RESTORE_ID)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
@@ -295,7 +296,7 @@ public class INaturalistServiceImplementation {
                 if (!restoreIdentification(identificationId)) showToast(R.string.change_unconfirmed);
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false));
+                loadAndReply(observationId, false, false);
 
             } else if (action.equals(ACTION_UPDATE_ID)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
@@ -309,7 +310,7 @@ public class INaturalistServiceImplementation {
                 }
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false));
+                loadAndReply(observationId, false, false);
 
             } else if (action.equals(ACTION_REMOVE_ID)) {
                 int id = intent.getIntExtra(IDENTIFICATION_ID, 0);
@@ -318,7 +319,7 @@ public class INaturalistServiceImplementation {
                 if (!lastRequestSucceeded()) showToast(R.string.change_unconfirmed);
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false));
+                loadAndReply(observationId, false, false);
 
             } else if (action.equals(ACTION_ADD_FAVORITE)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
@@ -353,7 +354,7 @@ public class INaturalistServiceImplementation {
                 }
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false));
+                loadAndReply(observationId, false, false);
 
             } else if (action.equals(ACTION_ADD_PROJECT_FIELD)) {
                 int fieldId = intent.getIntExtra(FIELD_ID, 0);
@@ -989,7 +990,7 @@ public class INaturalistServiceImplementation {
                 }
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false), true);
+                loadAndReply(observationId, false, true);
 
             } else if (action.equals(ACTION_UPDATE_COMMENT)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
@@ -1002,7 +1003,7 @@ public class INaturalistServiceImplementation {
                 }
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false));
+                loadAndReply(observationId, false, false);
 
             } else if (action.equals(ACTION_DELETE_COMMENT)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
@@ -1010,7 +1011,7 @@ public class INaturalistServiceImplementation {
                 if (!deleteComment(commentId)) showToast(R.string.change_unconfirmed);
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false));
+                loadAndReply(observationId, false, false);
 
             } else if (action.equals(ACTION_GUIDE_XML)) {
                 int guideId = intent.getIntExtra(ACTION_GUIDE_ID, 0);
@@ -1391,10 +1392,9 @@ public class INaturalistServiceImplementation {
             } else if (action.equals(ACTION_GET_OBSERVATION)) {
                 int id = intent.getExtras().getInt(OBSERVATION_ID);
                 boolean getProjects = intent.getExtras().getBoolean(GET_PROJECTS);
-                JSONObject observationJson = getObservationJson(id, false, getProjects);
 
                 // Local broadcasts stay in-process. Keep each response only until delivery.
-                replyWithObservation(id, observationJson);
+                loadAndReply(id, getProjects, false);
 
             } else if (action.equals(ACTION_JOIN_PROJECT)) {
                 int id = intent.getExtras().getInt(PROJECT_ID);
@@ -1485,7 +1485,7 @@ public class INaturalistServiceImplementation {
             syncFailed = true;
             if (REPLIES_WITH_OBSERVATION.contains(action)) {
                 // The screen is waiting for a reply
-                replyWithObservation(intent.getIntExtra(OBSERVATION_ID, 0), null, ACTION_ADD_COMMENT.equals(action));
+                replyWithObservation(intent.getIntExtra(OBSERVATION_ID, 0), null, sLoads.incrementAndGet(), ACTION_ADD_COMMENT.equals(action));
             }
             if (!mPassive) {
                 requestCredentials();
@@ -3546,15 +3546,20 @@ public class INaturalistServiceImplementation {
     }
 
     /** Screens show a spinner until this arrives, so it's also sent if the observation couldn't be loaded (null) */
-    private void replyWithObservation(int observationId, JSONObject json) {
-        replyWithObservation(observationId, json, false);
+    /** Requests can overlap, so the screen has to know which reply was loaded last */
+    private static final AtomicLong sLoads = new AtomicLong();
+
+    private void loadAndReply(int observationId, boolean includeNewProjects, boolean afterComment) throws AuthenticationException {
+        long order = sLoads.incrementAndGet();
+        replyWithObservation(observationId, getObservationJson(observationId, false, includeNewProjects), order, afterComment);
     }
 
-    private void replyWithObservation(int observationId, JSONObject json, boolean afterComment) {
+    private void replyWithObservation(int observationId, JSONObject json, long order, boolean afterComment) {
         Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
         reply.putExtra(OBSERVATION_RESULT, json == null ? null : new Observation(new BetterJSONObject(json)));
         reply.putExtra(OBSERVATION_JSON_RESULT, json == null ? null : json.toString());
         if (afterComment) UnsentText.commentAnswered(observationId);
+        reply.putExtra(LOAD_ORDER, order);
         reply.putExtra(COMMENTS_LEFT, UnsentText.commentsToAnswer(observationId));
         LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
     }
