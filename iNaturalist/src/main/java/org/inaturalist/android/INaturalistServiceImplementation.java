@@ -2795,13 +2795,13 @@ public class INaturalistServiceImplementation {
                 throw new SyncFailedException();
             }
 
+            // Now it's safe to delete it locally, unless the user added it again in the meantime
+            mContext.getContentResolver().delete(ProjectObservation.CONTENT_URI, "_id = ? AND is_deleted = 1", new String[]{String.valueOf(projectObservation._id)});
+
             c.moveToNext();
         }
 
         c.close();
-
-        // Now it's safe to delete all of the project-observations locally
-        mContext.getContentResolver().delete(ProjectObservation.CONTENT_URI, "is_deleted = 1 AND observation_id > 0", null);
 
 
         // Next, add new project observations
@@ -3550,9 +3550,17 @@ public class INaturalistServiceImplementation {
         return sLoads.get();
     }
 
+    private static final Set<Long> sTaxonRequests = Collections.synchronizedSet(new HashSet<>());
+
     /** For recognizing the reply to an identification */
     static long newTaxonRequest() {
-        return sLoads.incrementAndGet();
+        long request = sLoads.incrementAndGet();
+        sTaxonRequests.add(request);
+        return request;
+    }
+
+    static boolean isWaitingForReply(long taxonRequest) {
+        return sTaxonRequests.contains(taxonRequest);
     }
 
     private long mTaxonRequest = 0;
@@ -3573,6 +3581,7 @@ public class INaturalistServiceImplementation {
         if (afterComment) UnsentText.commentAnswered(observationId);
         reply.putExtra(LOAD_ORDER, order);
         reply.putExtra(TAXON_REQUEST, mTaxonRequest);
+        sTaxonRequests.remove(mTaxonRequest);
         reply.putExtra(COMMENTS_LEFT, UnsentText.commentsToAnswer(observationId));
         LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
     }

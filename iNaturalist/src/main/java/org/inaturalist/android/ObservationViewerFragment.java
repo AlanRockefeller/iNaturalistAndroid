@@ -188,8 +188,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     @State public int mIdCount = 0;
     @State public boolean mCommentRefreshPending = false;
     private long mLastLoadOrder = 0;
-    private long mReloadTaxonAfter = 0;
-    private long mTaxonRequest = 0;
+    @State public long mReloadTaxonAfter = 0;
+    @State public long mTaxonRequest = 0;
     private ArrayList<Integer> mProjectIds;
     private ViewGroup mActivityTabContainer;
     private ViewGroup mInfoTabContainer;
@@ -736,7 +736,15 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         resizeFavList();
         refreshAttributes();
 
-        if (mCommentRefreshPending && (mCommentsIds != null || mActivityLoadFailed)) {
+        boolean missedTaxon = false;
+        if (mReloadTaxon && mObservation != null && mObservation.id != null) {
+            // The reply to an identification may still come, or have come while this wasn't shown
+            BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id), getActivity());
+            missedTaxon = !INaturalistServiceImplementation.isWaitingForReply(mTaxonRequest);
+            if (missedTaxon) mReloadTaxonAfter = INaturalistServiceImplementation.lastLoadOrder();
+        }
+
+        if (missedTaxon || (mCommentRefreshPending && (mCommentsIds != null || mActivityLoadFailed))) {
             // The reply to a comment may have come while this wasn't shown. Keep the current list visible until then.
             loadCommentIdList();
             mLoadingActivity.setVisibility(View.VISIBLE);
@@ -3790,8 +3798,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         super.onPause();
 
         BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
-        // The reply will be missed, so use the next load
-        if (mReloadTaxonAfter == Long.MAX_VALUE) mReloadTaxonAfter = INaturalistServiceImplementation.lastLoadOrder();
         BaseFragmentActivity.safeUnregisterReceiver(mAttributesReceiver, getActivity());
         BaseFragmentActivity.safeUnregisterReceiver(mChangeAttributesReceiver, getActivity());
         BaseFragmentActivity.safeUnregisterReceiver(mDownloadObservationReceiver, getActivity());
