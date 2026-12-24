@@ -6797,25 +6797,21 @@ public class INaturalistServiceImplementation {
         }
     }
 
-    /** Saves the values, unless the user saved an edit after the observation was read */
-    private boolean updateIfUnchanged(Observation read, ContentValues cv) {
-        return updateIfUnchanged(read, cv, null);
-    }
-
     private static String isTime(String column, Timestamp time) {
         return time == null ? column + " IS NULL" : column + " = " + time.getTime();
     }
 
-    /** @param alsoWhere another condition, or null */
-    private boolean updateIfUnchanged(Observation read, ContentValues cv, String alsoWhere) {
-        String where = isTime("_updated_at", read._updated_at) + (alsoWhere == null ? "" : " AND " + alsoWhere);
+    /**
+     * Saves the values, unless the user saved an edit after the observation was read
+     * @param version condition for the server version that was read. Another download may have saved a newer one since,
+     *                which doesn't count as an edit.
+     */
+    private boolean updateIfUnchanged(Observation read, ContentValues cv, String version) {
+        String where = isTime("_updated_at", read._updated_at) + " AND " + version;
         return mContext.getContentResolver().update(read.getUri(), cv, where, null) > 0;
     }
 
-    /**
-     * Saves an observation that is still waiting to be uploaded, together with what its edits are compared with
-     * @param version the server version that was read. Another download may have saved a newer one since, which doesn't count as an edit.
-     */
+    /** Saves an observation that is still waiting to be uploaded, together with what its edits are compared with */
     private boolean savePending(Observation observation, ContentValues cv, JSONObject before, String version) {
         cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
         synchronized (ObservationEdits.class) {
@@ -6831,6 +6827,8 @@ public class INaturalistServiceImplementation {
         Observation edited;
         while ((edited = readObservation(internalId)) != null) {
             if ((uuid != null) && !uuid.equals(edited.uuid)) return;
+            // A newer version was downloaded in the meantime. The edits on top of it are uploaded next time.
+            if (isOlder(server, edited)) return;
             Logger.tag(TAG).info("Observation " + internalId + " was edited while it was being uploaded");
             String version = isTime("updated_at", edited.updated_at);
             JSONObject before = edited.mergeKeepingEdits(uploaded, server);
@@ -6838,6 +6836,10 @@ public class INaturalistServiceImplementation {
             cv.put(Observation._SYNCED_AT, edited._updated_at.getTime() - 1);
             if (savePending(edited, cv, before, version)) return;
         }
+    }
+
+    private static boolean isOlder(Observation server, Observation saved) {
+        return (saved.updated_at != null) && (server.updated_at != null) && server.updated_at.before(saved.updated_at);
     }
 
     /** Saves the server's copy of an observation that is already on this phone */
@@ -6851,7 +6853,7 @@ public class INaturalistServiceImplementation {
             boolean pending = saved.hasUnsyncedEdits();
             if (pending) {
                 // An outdated reply
-                if ((saved.updated_at != null) && (server.updated_at != null) && server.updated_at.before(saved.updated_at)) return;
+                if (isOlder(server, saved)) return;
                 before = saved.mergeKeepingEdits(ObservationEdits.load(mContext, saved._id, saved.updated_at), server);
                 cv = saved.getContentValues(true);
             } else {
@@ -6908,11 +6910,12 @@ public class INaturalistServiceImplementation {
             Logger.tag(TAG).debug("handleObservationResponse: jsonObservation: " + jsonObservation);
             JSONObject uploaded = ObservationEdits.fields(observation);
             String uuid = observation.uuid;
+            String version = isTime("updated_at", observation.updated_at);
             observation.merge(jsonObservation);
             Logger.tag(TAG).debug("handleObservationResponse: merged obs: " + observation);
             ContentValues cv = observation.getContentValues();
             cv.put(Observation._SYNCED_AT, System.currentTimeMillis());
-            if (!updateIfUnchanged(observation, cv)) keepEditMadeDuringUpload(observation._id, uuid, uploaded, jsonObservation);
+            if (!updateIfUnchanged(observation, cv, version)) keepEditMadeDuringUpload(observation._id, uuid, uploaded, jsonObservation);
         } catch (JSONException e) {
             Logger.tag(TAG).error(e);
             return false;

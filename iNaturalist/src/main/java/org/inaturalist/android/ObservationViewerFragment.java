@@ -3042,7 +3042,10 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             if (getActivity() == null) return;
 
             // Requests can overlap: this reply may not have all new comments yet
-            if (intent.getIntExtra(INaturalistService.COMMENTS_LEFT, 0) == 0) mCommentRefreshPending = false;
+            if (intent.getIntExtra(INaturalistService.COMMENTS_LEFT, 0) == 0) {
+                // Another one may have been sent since the reply
+                mCommentRefreshPending = (mObservation != null) && (mObservation.id != null) && (UnsentText.commentsToAnswer(mObservation.id) > 0);
+            }
             if (!mCommentRefreshPending) BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
 
             mLoadingObservation = false;

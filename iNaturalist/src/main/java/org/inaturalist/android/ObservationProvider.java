@@ -603,9 +603,10 @@ public class ObservationProvider extends ContentProvider {
 
     /** So that they can't end up with another observation that gets this number, or has it as its ID on the server */
     private static void deleteFieldsOfNew(SQLiteDatabase db, String id) {
-        String where = "observation_id = ? AND NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " WHERE id = ?)";
-        db.delete(ProjectFieldValue.TABLE_NAME, where, new String[]{id, id});
-        db.delete(ProjectObservation.TABLE_NAME, where, new String[]{id, id});
+        // If another one has it as its ID, only what is still to be uploaded: that must not be sent to the other one
+        String where = "observation_id = ? AND (%s OR NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " WHERE id = ?))";
+        db.delete(ProjectFieldValue.TABLE_NAME, String.format(where, "_synced_at IS NULL OR _updated_at > _synced_at"), new String[]{id, id});
+        db.delete(ProjectObservation.TABLE_NAME, String.format(where, "is_new = 1"), new String[]{id, id});
     }
 
     @Override
