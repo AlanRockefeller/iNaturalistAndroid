@@ -1332,6 +1332,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         mActivityLoginSignUpButtons.setVisibility(View.GONE);
         mSyncToAddCommentsIds.setVisibility(View.GONE);
 
+        // Also needed if the list couldn't be loaded
+        setupActivityButtons();
+
         mNoActivityMessage.setText(mActivityLoadFailed ? R.string.activity_load_failed : R.string.leave_a_comment);
         mNoActivityMessage.setOnClickListener(mActivityLoadFailed ? v -> retryLoadingActivity() : null);
         mNoActivityMessage.setClickable(mActivityLoadFailed);
@@ -1536,7 +1539,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             }
         }, mReadOnly);
         mCommentsIdsList.setAdapter(mAdapter);
+    }
 
+    private void setupActivityButtons() {
         mAddId.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View view) {

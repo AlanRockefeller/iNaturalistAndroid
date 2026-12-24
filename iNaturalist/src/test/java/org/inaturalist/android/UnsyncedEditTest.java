@@ -112,6 +112,25 @@ public class UnsyncedEditTest {
                 Observation.GEOPRIVACY, Observation.PRIVATE_PLACE_GUESS));
     }
 
+    @Test public void aKeptTimeZoneIsNotAnEdit() {
+        Observation local = synced();
+        JSONObject before = ObservationEdits.fields(local);
+        local.description = "new notes";
+
+        Observation server = synced();
+        server.time_zone = null;
+        before = local.mergeKeepingEdits(before, server);
+        assertEquals("America/Los_Angeles", local.time_zone);
+
+        // The time is corrected on the website
+        server = synced();
+        server.observed_on_string = "2026-12-02T10:00:00-08:00";
+        server.time_observed_at = new Timestamp(9000);
+        local.mergeKeepingEdits(before, server);
+        assertEquals(new Timestamp(9000), local.time_observed_at);
+        assertEquals("new notes", local.description);
+    }
+
     @Test public void unsyncedEditsAreRecognized() {
         Observation o = synced();
         assertTrue(o.hasUnsyncedEdits());

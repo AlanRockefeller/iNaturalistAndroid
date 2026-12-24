@@ -1,6 +1,9 @@
 package org.inaturalist.android;
 
-/** Keeps the text of a comment or identification until the server has confirmed it. */
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** Keeps the text of a comment or identification until the server has confirmed it, or the user signs out. */
 final class UnsentText {
     private UnsentText() {}
 
@@ -8,24 +11,28 @@ final class UnsentText {
     static String editedComment(int commentId) { return "comment_" + commentId; }
     static String editedIdentification(int identificationId) { return "identification_" + identificationId; }
 
-    private static String key(INaturalistApp app, String about) {
-        return "unsent_" + app.currentUserLogin() + "_" + about;
+    private static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences("unsent_text", Context.MODE_PRIVATE);
     }
 
-    static void keep(INaturalistApp app, String about, String text) {
-        app.getPrefs().edit().putString(key(app, about), text).apply();
+    static synchronized void keep(Context context, String about, String text) {
+        prefs(context).edit().putString(about, text).apply();
     }
 
-    static String get(INaturalistApp app, String about) {
-        return app.getPrefs().getString(key(app, about), null);
+    static String get(Context context, String about) {
+        return prefs(context).getString(about, null);
     }
 
-    static void discard(INaturalistApp app, String about) {
-        app.getPrefs().edit().remove(key(app, about)).apply();
+    static synchronized void discard(Context context, String about) {
+        prefs(context).edit().remove(about).apply();
     }
 
     /** Leaves text alone that was written after the confirmed one was sent */
-    static void sent(INaturalistApp app, String about, String text) {
-        if (text != null && text.equals(get(app, about))) discard(app, about);
+    static synchronized void sent(Context context, String about, String text) {
+        if (text != null && text.equals(get(context, about))) discard(context, about);
+    }
+
+    static synchronized void discardAll(Context context) {
+        prefs(context).edit().clear().commit();
     }
 }

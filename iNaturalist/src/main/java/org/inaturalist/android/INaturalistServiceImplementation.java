@@ -1871,11 +1871,16 @@ public class INaturalistServiceImplementation {
 
             c.moveToFirst();
             while (!c.isAfterLast()) {
-                // This is the server's ID, unless the observation is still new
-                String fieldObsId = String.valueOf(c.getInt(c.getColumnIndexOrThrow(ProjectFieldValue.OBSERVATION_ID)));
-                try (Cursor obsc = mContext.getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
-                        "id = ? OR (id IS NULL AND _id = ?)", new String[]{fieldObsId, fieldObsId}, Observation.DEFAULT_SORT_ORDER)) {
-                    while (obsc.moveToNext()) observationIdsToSync.add(obsc.getInt(obsc.getColumnIndexOrThrow(Observation._ID)));
+                // This is the server's ID, unless the observation is still new. If both exist, it could be the
+                // new one's value, so it must not be sent to the other.
+                String[] fieldObsId = {String.valueOf(c.getInt(c.getColumnIndexOrThrow(ProjectFieldValue.OBSERVATION_ID)))};
+                for (String owner : new String[]{"id IS NULL AND _id = ?", "id = ?"}) {
+                    try (Cursor obsc = mContext.getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
+                            owner, fieldObsId, Observation.DEFAULT_SORT_ORDER)) {
+                        if (!obsc.moveToFirst()) continue;
+                        observationIdsToSync.add(obsc.getInt(obsc.getColumnIndexOrThrow(Observation._ID)));
+                        break;
+                    }
                 }
                 c.moveToNext();
             }
@@ -5329,16 +5334,20 @@ public class INaturalistServiceImplementation {
 
     /** Replaces the value on this phone, unless that one still has to be uploaded */
     private void saveDownloadedField(int observationId, ProjectFieldValue field) {
-        try (Cursor c = mContext.getContentResolver().query(ProjectFieldValue.CONTENT_URI, ProjectFieldValue.PROJECTION,
-                "observation_id = ? AND field_id = ? AND (_synced_at IS NULL OR _updated_at > _synced_at)",
-                new String[]{String.valueOf(observationId), String.valueOf(field.field_id)}, ProjectFieldValue.DEFAULT_SORT_ORDER)) {
-            if (c.getCount() > 0) return;
-        }
         // The values that come with an observation don't mention which one they belong to
         field.observation_id = observationId;
         ContentValues cv = field.getContentValues();
         cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis());
-        mContext.getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+
+        // The editor must not save a value in between
+        synchronized (ProjectFieldValue.class) {
+            try (Cursor c = mContext.getContentResolver().query(ProjectFieldValue.CONTENT_URI, ProjectFieldValue.PROJECTION,
+                    "observation_id = ? AND field_id = ? AND (_synced_at IS NULL OR _updated_at > _synced_at)",
+                    new String[]{String.valueOf(observationId), String.valueOf(field.field_id)}, ProjectFieldValue.DEFAULT_SORT_ORDER)) {
+                if (c.getCount() > 0) return;
+            }
+            mContext.getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+        }
     }
 
     private boolean syncObservationFields(Observation observation) throws AuthenticationException, CancelSyncException, SyncFailedException {
@@ -5463,7 +5472,8 @@ public class INaturalistServiceImplementation {
 
             ContentValues cv = localField.getContentValues();
             cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis());
-            mContext.getContentResolver().update(localField.getUri(), cv, null, null);
+            // Unless it was edited again in the meantime. That is uploaded next time.
+            mContext.getContentResolver().update(localField.getUri(), cv, "_updated_at = " + localField._updated_at.getTime(), null);
 
             fields.remove(Integer.valueOf(localField.field_id));
 
@@ -5639,7 +5649,8 @@ public class INaturalistServiceImplementation {
 
             ContentValues cv = localField.getContentValues();
             cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis());
-            mContext.getContentResolver().update(localField.getUri(), cv, null, null);
+            // Unless it was edited again in the meantime. That is uploaded next time.
+            mContext.getContentResolver().update(localField.getUri(), cv, "_updated_at = " + localField._updated_at.getTime(), null);
 
             fields.remove(Integer.valueOf(localField.field_id));
 
@@ -6786,19 +6797,26 @@ public class INaturalistServiceImplementation {
         return mContext.getContentResolver().update(read.getUri(), cv, where, null) > 0;
     }
 
+    /** Saves an observation that is still waiting to be uploaded, together with what its edits are compared with */
+    private boolean savePending(Observation observation, ContentValues cv, JSONObject before) {
+        cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
+        synchronized (ObservationEdits.class) {
+            ObservationEdits.saveNext(mContext, observation._id, before, observation.updated_at);
+            boolean saved = updateIfUnchanged(observation, cv);
+            ObservationEdits.finishNext(mContext, observation._id, saved);
+            return saved;
+        }
+    }
+
     /** The edit stays waiting to be uploaded, on top of what the server has now */
     private void keepEditMadeDuringUpload(int internalId, JSONObject uploaded, Observation server) {
         Observation edited;
         while ((edited = readObservation(internalId)) != null) {
             Logger.tag(TAG).info("Observation " + internalId + " was edited while it was being uploaded");
-            edited.mergeKeepingEdits(uploaded, server);
+            JSONObject before = edited.mergeKeepingEdits(uploaded, server);
             ContentValues cv = edited.getContentValues(true);
             cv.put(Observation._SYNCED_AT, edited._updated_at.getTime() - 1);
-            cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
-            if (updateIfUnchanged(edited, cv)) {
-                ObservationEdits.save(mContext, internalId, ObservationEdits.fields(server));
-                return;
-            }
+            if (savePending(edited, cv, before)) return;
         }
     }
 
@@ -6806,14 +6824,13 @@ public class INaturalistServiceImplementation {
     private void saveDownloaded(Observation saved, Observation server) {
         while (saved != null) {
             ContentValues cv;
+            JSONObject before = null;
             boolean pending = saved.hasUnsyncedEdits();
             if (pending) {
                 // An outdated reply
                 if ((saved.updated_at != null) && (server.updated_at != null) && server.updated_at.before(saved.updated_at)) return;
-                saved.mergeKeepingEdits(ObservationEdits.load(mContext, saved._id), server);
+                before = saved.mergeKeepingEdits(ObservationEdits.load(mContext, saved._id, saved.updated_at), server);
                 cv = saved.getContentValues(true);
-                // The edit must stay waiting to be uploaded
-                cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
             } else {
                 // Only update the DB if needed
                 if (!saved.merge(server)) return;
@@ -6830,10 +6847,7 @@ public class INaturalistServiceImplementation {
             }
 
             Logger.tag(TAG).debug("saveDownloaded: Updating observation: " + saved.id + ":" + saved._id + "; pending: " + pending);
-            if (updateIfUnchanged(saved, cv)) {
-                if (pending) ObservationEdits.save(mContext, saved._id, ObservationEdits.fields(server));
-                return;
-            }
+            if (pending ? savePending(saved, cv, before) : updateIfUnchanged(saved, cv)) return;
             saved = readObservation(saved._id);
         }
     }

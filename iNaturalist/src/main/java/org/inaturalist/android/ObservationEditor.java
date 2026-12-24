@@ -2802,26 +2802,28 @@ public class ObservationEditor extends Fragment {
 
     private void saveProjectFields() {
         if (mProjectFieldValues == null) return;
-        
-        for (ProjectFieldValue fieldValue : mProjectFieldValues.values()) {
-            if (fieldValue.value == null) {
-                continue;
-            }
-            
-            if (fieldValue._id == null) {
-                // New field value
-                ContentValues cv = fieldValue.getContentValues();
-                cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis() - 100);
-                Uri newRow = getActivity().getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
-                getActivity().getContentResolver().update(newRow, fieldValue.getContentValues(), null, null);
-            } else if (!isSavedFieldValue(fieldValue)) {
-                // Update field value
-                getActivity().getContentResolver().update(fieldValue.getUri(), fieldValue.getContentValues(), null, null);
-            }
+
+        // Not while a download is replacing values
+        synchronized (ProjectFieldValue.class) {
+            for (ProjectFieldValue fieldValue : mProjectFieldValues.values()) saveProjectField(fieldValue);
         }
     }
-     
-   
+
+    private void saveProjectField(ProjectFieldValue fieldValue) {
+        if (fieldValue.value == null) return;
+
+        if (fieldValue._id == null) {
+            // New field value
+            ContentValues cv = fieldValue.getContentValues();
+            cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis() - 100);
+            Uri newRow = getActivity().getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+            getActivity().getContentResolver().update(newRow, fieldValue.getContentValues(), null, null);
+        } else if (!isSavedFieldValue(fieldValue)) {
+            // Update field value
+            getActivity().getContentResolver().update(fieldValue.getUri(), fieldValue.getContentValues(), null, null);
+        }
+    }
+
     private boolean saveProjects() {
         if (mObservation._id == null) return false;
 

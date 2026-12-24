@@ -746,9 +746,11 @@ public class Observation implements BaseColumns, Serializable {
     /**
      * Takes over the server's copy, except for what the user edited here and that is still to be uploaded.
      * @param before the editable fields before the edit (see ObservationEdits), or null if not known
+     * @return what to compare with next time
      */
-    void mergeKeepingEdits(JSONObject before, Observation server) {
+    JSONObject mergeKeepingEdits(JSONObject before, Observation server) {
         JSONObject now = ObservationEdits.fields(this);
+        JSONObject nextBefore = ObservationEdits.fields(server);
 
         this.created_at = server.created_at;
         this.taxon_geoprivacy = server.taxon_geoprivacy;
@@ -778,7 +780,7 @@ public class Observation implements BaseColumns, Serializable {
             this.rank_level = server.rank_level;
             this.owners_identification_from_vision = server.owners_identification_from_vision;
         }
-        if (before == null) return;
+        if (before == null) return nextBefore;
 
         if (!ObservationEdits.differ(before, now, DESCRIPTION)) this.description = server.description;
         if (!ObservationEdits.differ(before, now, GEOPRIVACY)) this.geoprivacy = server.geoprivacy;
@@ -805,7 +807,10 @@ public class Observation implements BaseColumns, Serializable {
             this.observed_on = server.observed_on;
             this.observed_on_string = server.observed_on_string;
             this.time_observed_at = server.time_observed_at;
+            // A zone that was kept is not an edit
+            ObservationEdits.copy(ObservationEdits.fields(this), nextBefore, TIME_ZONE);
         }
+        return nextBefore;
     }
 
     // Returns true if observation was modified because of the merge

@@ -263,7 +263,7 @@ public class ObservationProvider extends ContentProvider {
             break;
         case ProjectFieldValue.PROJECT_FIELD_VALUE_ID_URI_CODE:
             qb.setTables(ProjectFieldValue.TABLE_NAME);
-            qb.setProjectionMap(ProjectField.PROJECTION_MAP);
+            qb.setProjectionMap(ProjectFieldValue.PROJECTION_MAP);
             qb.appendWhere(ProjectFieldValue._ID + "=" + uri.getPathSegments().get(1));
             orderBy = TextUtils.isEmpty(sortOrder) ? ProjectFieldValue.DEFAULT_SORT_ORDER : sortOrder;
             break;

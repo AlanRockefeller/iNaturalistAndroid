@@ -19,6 +19,8 @@ final class ObservationEdits {
     static final String[] TIME = {Observation.OBSERVED_ON, Observation.OBSERVED_ON_STRING, Observation.TIME_OBSERVED_AT, Observation.TIME_ZONE};
     static final String[] TAXON = {Observation.TAXON_ID, Observation.SPECIES_GUESS};
 
+    private static final String NEXT = "next", NEXT_VERSION = "next_version";
+
     private ObservationEdits() {}
 
     private static SharedPreferences prefs(Context context) {
@@ -67,20 +69,60 @@ final class ObservationEdits {
         return false;
     }
 
+    static void copy(JSONObject from, JSONObject to, String name) {
+        try {
+            to.put(name, from.optString(name, ""));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     static void save(Context context, int id, JSONObject fields) {
         // Before the edit itself is saved, so that they can't get out of step
         prefs(context).edit().putString(String.valueOf(id), fields.toString()).commit();
     }
 
-    /** Null for an edit made before the app kept track of this */
-    static JSONObject load(Context context, int id) {
-        String saved = prefs(context).getString(String.valueOf(id), null);
-        if (saved == null) return null;
+    private static JSONObject read(Context context, int id) {
         try {
-            return new JSONObject(saved);
+            return new JSONObject(prefs(context).getString(String.valueOf(id), "{}"));
         } catch (JSONException e) {
-            return null;
+            return new JSONObject();
         }
+    }
+
+    /**
+     * The observation is about to be saved with the values from this server version. As that is another file, the app can
+     * be stopped in between: then the version of the saved observation tells which of the two is right.
+     */
+    static void saveNext(Context context, int id, JSONObject fields, Timestamp version) {
+        JSONObject saved = read(context, id);
+        try {
+            saved.put(NEXT, fields);
+            saved.put(NEXT_VERSION, version == null ? 0 : version.getTime());
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        save(context, id, saved);
+    }
+
+    static void finishNext(Context context, int id, boolean observationSaved) {
+        JSONObject saved = read(context, id);
+        JSONObject next = saved.optJSONObject(NEXT);
+        saved.remove(NEXT);
+        saved.remove(NEXT_VERSION);
+        if (observationSaved && next != null) saved = next;
+        if (saved.length() == 0) clear(context, String.valueOf(id)); else save(context, id, saved);
+    }
+
+    /**
+     * @param version when the saved observation was last changed on the server
+     * @return null for an edit made before the app kept track of this
+     */
+    static JSONObject load(Context context, int id, Timestamp version) {
+        JSONObject saved = read(context, id);
+        JSONObject next = saved.optJSONObject(NEXT);
+        if (next != null && version != null && saved.optLong(NEXT_VERSION) == version.getTime()) return next;
+        return saved.has(Observation.DESCRIPTION) ? saved : null;
     }
 
     static void clear(Context context, String id) {
@@ -93,8 +135,8 @@ final class ObservationEdits {
 
     /** A species that came from the server was saved in a row that is waiting to upload. It is not an edit. */
     static void takeServerTaxon(Context context, int id, ContentValues values) {
-        JSONObject fields = load(context, id);
-        if (fields == null) return;
+        JSONObject fields = read(context, id);
+        if (!fields.has(Observation.DESCRIPTION)) return;
         try {
             fields.put(Observation.TAXON_ID, text(values.get(Observation.TAXON_ID)));
             fields.put(Observation.SPECIES_GUESS, text(values.get(Observation.SPECIES_GUESS)));
