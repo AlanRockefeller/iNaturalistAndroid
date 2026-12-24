@@ -3543,6 +3543,11 @@ public class INaturalistServiceImplementation {
 
     /** Requests can overlap, so the screen has to know which reply was loaded last */
     private static final AtomicLong sLoads = new AtomicLong();
+
+    static long lastLoadOrder() {
+        return sLoads.get();
+    }
+
     /** Of this request. Without a number the screen doesn't ignore the reply. */
     private long mLoadOrder = Long.MAX_VALUE;
 

@@ -188,6 +188,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     @State public int mIdCount = 0;
     @State public boolean mCommentRefreshPending = false;
     private long mLastLoadOrder = 0;
+    private long mReloadTaxonAfter = 0;
     private ArrayList<Integer> mProjectIds;
     private ViewGroup mActivityTabContainer;
     private ViewGroup mInfoTabContainer;
@@ -1385,7 +1386,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                     BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
 
                     Intent serviceIntent = new Intent(INaturalistService.ACTION_AGREE_ID, null, getActivity(), INaturalistService.class);
-                    mReloadTaxon = true;
+                    reloadTaxonWithNextLoad();
                     serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                     serviceIntent.putExtra(INaturalistService.TAXON_ID, taxon.getJSONObject("taxon").getInt("id"));
                     serviceIntent.putExtra(INaturalistService.FROM_VISION, false);
@@ -1413,7 +1414,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
 
                 Intent serviceIntent = new Intent(INaturalistService.ACTION_REMOVE_ID, null, getActivity(), INaturalistService.class);
-                mReloadTaxon = true;
+                reloadTaxonWithNextLoad();
                 serviceIntent.putExtra(INaturalistService.IDENTIFICATION_ID, taxon.getInt("id"));
                 serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                 INaturalistService.callService(getActivity(), serviceIntent);
@@ -1887,6 +1888,12 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         if (mCommentsIds != null) return;
         mActivityLoadFailed = false;
         loadCommentIdList();
+    }
+
+    /** One that was started before may still have the previous taxon */
+    private void reloadTaxonWithNextLoad() {
+        mReloadTaxon = true;
+        mReloadTaxonAfter = INaturalistServiceImplementation.lastLoadOrder();
     }
 
     private void loadCommentIdList() {
@@ -3050,7 +3057,6 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 // Another one may have been sent since the reply
                 mCommentRefreshPending = (mObservation != null) && (mObservation.id != null) && (UnsentText.commentsToAnswer(mObservation.id) > 0);
             }
-            if (!mCommentRefreshPending) BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
 
             // Loaded before what is shown now
             long loadOrder = intent.getLongExtra(INaturalistService.LOAD_ORDER, Long.MAX_VALUE);
@@ -3059,8 +3065,11 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             mLoadingObservation = false;
 
             Observation observation = (Observation) intent.getSerializableExtra(INaturalistService.OBSERVATION_RESULT);
-            // A failed one shows nothing, so one that was started earlier may still be shown
-            if (observation != null) mLastLoadOrder = loadOrder;
+            // A failed one shows nothing, so one that was started earlier may still arrive and be shown
+            if (observation != null) {
+                mLastLoadOrder = loadOrder;
+                if (!mCommentRefreshPending) BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
+            }
 
             if (mObservation == null) {
                 reloadObservation(null, false);
@@ -3205,7 +3214,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
             mLoadObsJson = false;
 
-            if (mReloadTaxon) {
+            if (mReloadTaxon && loadOrder > mReloadTaxonAfter) {
                 // Reload just the taxon part, if changed
                 if (((mObservation.taxon_id == null) && (observation.taxon_id != null)) ||
                     ((mObservation.taxon_id != null) && (observation.taxon_id == null)) ||
@@ -3553,7 +3562,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         serviceIntent.putExtra(INaturalistService.DISAGREEMENT, disagreement);
                         serviceIntent.putExtra(INaturalistService.FROM_VISION, fromSuggestion);
                         // Keep the current list visible if the refresh fails.
-                        mReloadTaxon = true;
+                        reloadTaxonWithNextLoad();
                         IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
                         BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
                         INaturalistService.callService(getActivity(), serviceIntent);

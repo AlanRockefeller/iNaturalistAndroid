@@ -95,15 +95,17 @@ public class ObservationProvider extends ContentProvider {
         }
 
         /**
-         * Once after updating. Earlier versions left fields of discarded new observations behind, under a local number that
-         * can also be the server ID of another observation. A field that was downloaded has an ID, so it isn't one of those.
-         * Without an ID it can't be told, so it must not be sent. From now on this can't happen any more.
+         * Once after updating. Earlier versions left fields and projects of discarded new observations behind, under a local
+         * number that can also be the server ID of another observation. A field that was downloaded has an ID, so it isn't one
+         * of those. Otherwise it can't be told, so it must not be sent. From now on this can't happen any more.
          */
         private void setAsideLeftovers(SQLiteDatabase db) {
-            db.execSQL("UPDATE " + ProjectFieldValue.TABLE_NAME + " SET observation_id = -observation_id WHERE id IS NULL"
-                    + " AND observation_id > 0 AND observation_id < " + MAX_OLD_LOCAL_ID + " AND (_synced_at IS NULL OR _updated_at > _synced_at)"
+            String setAside = "UPDATE %s SET observation_id = -observation_id WHERE %s"
+                    + " AND observation_id > 0 AND observation_id < " + MAX_OLD_LOCAL_ID
                     + " AND NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o.id IS NULL AND o._id = observation_id)"
-                    + " AND EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o.id = observation_id)");
+                    + " AND EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o.id = observation_id)";
+            db.execSQL(String.format(setAside, ProjectFieldValue.TABLE_NAME, "id IS NULL AND (_synced_at IS NULL OR _updated_at > _synced_at)"));
+            db.execSQL(String.format(setAside, ProjectObservation.TABLE_NAME, "is_new = 1"));
         }
 
         private void deleteLeftovers(SQLiteDatabase db) {
