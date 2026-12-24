@@ -738,6 +738,76 @@ public class Observation implements BaseColumns, Serializable {
         return true;
     }
 
+    /** Whether something was changed here that the server doesn't have yet */
+    boolean hasUnsyncedEdits() {
+        return (_synced_at == null) || ((_updated_at != null) && _updated_at.after(_synced_at));
+    }
+
+    /**
+     * Takes over the server's copy, except for what the user edited here and that is still to be uploaded.
+     * @param before the editable fields before the edit (see ObservationEdits), or null if not known
+     */
+    void mergeKeepingEdits(JSONObject before, Observation server) {
+        JSONObject now = ObservationEdits.fields(this);
+
+        this.created_at = server.created_at;
+        this.taxon_geoprivacy = server.taxon_geoprivacy;
+        this.id = server.id;
+        if (server.uuid != null) this.uuid = server.uuid;
+        this.out_of_range = server.out_of_range;
+        this.quality_grade = server.quality_grade;
+        this.updated_at = server.updated_at;
+        this.user_agent = server.user_agent;
+        this.user_id = server.user_id;
+        this.user_login = server.user_login;
+        this.comments_count = server.comments_count;
+        this.identifications_count = server.identifications_count;
+
+        // If it's not known what was edited, uploading an outdated species could add an identification that
+        // the user never made. So the species is the only thing taken from the server then.
+        if (before == null || !ObservationEdits.differ(before, now, ObservationEdits.TAXON)) {
+            if ((server.preferred_common_name != null) || !areFieldsEqual(this.taxon_id, server.taxon_id)) {
+                this.preferred_common_name = server.preferred_common_name;
+            }
+            this.taxon_id = server.taxon_id;
+            this.species_guess = server.species_guess;
+            this.iconic_taxon_id = server.iconic_taxon_id;
+            this.iconic_taxon_name = server.iconic_taxon_name;
+            this.scientific_name = server.scientific_name;
+            this.rank = server.rank;
+            this.rank_level = server.rank_level;
+            this.owners_identification_from_vision = server.owners_identification_from_vision;
+        }
+        if (before == null) return;
+
+        if (!ObservationEdits.differ(before, now, DESCRIPTION)) this.description = server.description;
+        if (!ObservationEdits.differ(before, now, GEOPRIVACY)) this.geoprivacy = server.geoprivacy;
+        if (!ObservationEdits.differ(before, now, ID_PLEASE)) this.id_please = server.id_please;
+        if (!ObservationEdits.differ(before, now, CAPTIVE)) this.captive = server.captive;
+        if (!ObservationEdits.differ(before, now, LICENSE)) this.license = server.license;
+        if (!ObservationEdits.differ(before, now, ObservationEdits.PLACE)) {
+            this.latitude = server.latitude;
+            this.longitude = server.longitude;
+            this.private_latitude = server.private_latitude;
+            this.private_longitude = server.private_longitude;
+            this.positional_accuracy = server.positional_accuracy;
+            this.private_positional_accuracy = server.private_positional_accuracy;
+            this.positioning_device = server.positioning_device;
+            this.positioning_method = server.positioning_method;
+            this.place_guess = server.place_guess;
+            this.private_place_guess = server.private_place_guess;
+        }
+        if (!ObservationEdits.differ(before, now, ObservationEdits.TIME)) {
+            // Don't lose the zone of an unchanged time because a reply didn't mention it
+            boolean sameTime = (this.time_observed_at != null) && areFieldsEqual(this.time_observed_at, server.time_observed_at)
+                    && areFieldsEqual(this.observed_on_string, server.observed_on_string);
+            if ((server.time_zone != null) || !sameTime) this.time_zone = server.time_zone;
+            this.observed_on = server.observed_on;
+            this.observed_on_string = server.observed_on_string;
+            this.time_observed_at = server.time_observed_at;
+        }
+    }
+
     // Returns true if observation was modified because of the merge
     public boolean merge(Observation observation) {
         if ((observation.updated_at != null) && this._updated_at.before(observation.updated_at)) {

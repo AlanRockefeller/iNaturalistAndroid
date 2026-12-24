@@ -12,6 +12,7 @@ import static java.net.HttpURLConnection.HTTP_CREATED;
 import static java.net.HttpURLConnection.HTTP_ENTITY_TOO_LARGE;
 
 import android.annotation.SuppressLint;
+import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
@@ -133,6 +134,10 @@ public class INaturalistServiceImplementation {
     private JSONObject mLastResponseJson;
 
     private String mNearByObservationsUrl;
+    private static final Set<String> REPLIES_WITH_OBSERVATION = new HashSet<>(Arrays.asList(
+            ACTION_AGREE_ID, ACTION_RESTORE_ID, ACTION_UPDATE_ID, ACTION_REMOVE_ID, ACTION_ADD_IDENTIFICATION,
+            ACTION_ADD_COMMENT, ACTION_UPDATE_COMMENT, ACTION_DELETE_COMMENT, ACTION_GET_OBSERVATION));
+
     private int mLastStatusCode = 0;
     private Object mObservationLock = new Object();
     private Object mSyncJsonLock = new Object();
@@ -281,71 +286,38 @@ public class INaturalistServiceImplementation {
                 addIdentification(observationId, taxonId, null, disagreement, false);
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                JSONObject observationJson = getObservationJson(observationId, false, false);
-
-                Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
-                if (observationJson != null) {
-                    Observation observation = new Observation(new BetterJSONObject(observationJson));
-                    reply.putExtra(OBSERVATION_RESULT, observation);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, observationJson.toString());
-                    LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
-                }
-
+                replyWithObservation(observationId, getObservationJson(observationId, false, false));
 
             } else if (action.equals(ACTION_RESTORE_ID)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
                 int identificationId = intent.getIntExtra(IDENTIFICATION_ID, 0);
-                restoreIdentification(identificationId);
+                if (!restoreIdentification(identificationId)) showToast(R.string.change_unconfirmed);
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                JSONObject observationJson = getObservationJson(observationId, false, false);
-
-                Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
-
-                if (observationJson != null) {
-                    Observation observation = new Observation(new BetterJSONObject(observationJson));
-                    reply.putExtra(OBSERVATION_RESULT, observation);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, observationJson.toString());
-                    LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
-                }
-
+                replyWithObservation(observationId, getObservationJson(observationId, false, false));
 
             } else if (action.equals(ACTION_UPDATE_ID)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
                 int taxonId = intent.getIntExtra(TAXON_ID, 0);
                 int identificationId = intent.getIntExtra(IDENTIFICATION_ID, 0);
                 String body = intent.getStringExtra(IDENTIFICATION_BODY);
-                updateIdentification(observationId, identificationId, taxonId, body);
-
-                // Reload the observation at the end (need to refresh comment/ID list)
-                JSONObject observationJson = getObservationJson(observationId, false, false);
-
-                Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
-
-                if (observationJson != null) {
-                    Observation observation = new Observation(new BetterJSONObject(observationJson));
-                    reply.putExtra(OBSERVATION_RESULT, observation);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, observationJson.toString());
-                    LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
+                if (updateIdentification(observationId, identificationId, taxonId, body)) {
+                    UnsentText.sent(mApp, UnsentText.editedIdentification(identificationId), body);
+                } else {
+                    showToast(R.string.edit_unconfirmed);
                 }
 
+                // Reload the observation at the end (need to refresh comment/ID list)
+                replyWithObservation(observationId, getObservationJson(observationId, false, false));
 
             } else if (action.equals(ACTION_REMOVE_ID)) {
                 int id = intent.getIntExtra(IDENTIFICATION_ID, 0);
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
                 removeIdentification(id);
+                if (!lastRequestSucceeded()) showToast(R.string.change_unconfirmed);
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                JSONObject observationJson = getObservationJson(observationId, false, false);
-
-                Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
-
-                if (observationJson != null) {
-                    Observation observation = new Observation(new BetterJSONObject(observationJson));
-                    reply.putExtra(OBSERVATION_RESULT, observation);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, observationJson.toString());
-                    LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
-                }
+                replyWithObservation(observationId, getObservationJson(observationId, false, false));
 
             } else if (action.equals(ACTION_ADD_FAVORITE)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
@@ -380,16 +352,7 @@ public class INaturalistServiceImplementation {
                 }
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                JSONObject observationJson = getObservationJson(observationId, false, false);
-
-                if (observationJson != null) {
-                    Observation observation = new Observation(new BetterJSONObject(observationJson));
-
-                    Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
-                    reply.putExtra(OBSERVATION_RESULT, observation);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, observationJson.toString());
-                    LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
-                }
+                replyWithObservation(observationId, getObservationJson(observationId, false, false));
 
             } else if (action.equals(ACTION_ADD_PROJECT_FIELD)) {
                 int fieldId = intent.getIntExtra(FIELD_ID, 0);
@@ -1008,7 +971,11 @@ public class INaturalistServiceImplementation {
             } else if (action.equals(ACTION_ADD_COMMENT)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
                 String body = intent.getStringExtra(COMMENT_BODY);
-                addComment(observationId, body);
+                if (addComment(observationId, body)) {
+                    UnsentText.sent(mApp, UnsentText.newComment(observationId), body);
+                } else {
+                    showToast(R.string.comment_unconfirmed);
+                }
 
                 // Wait a little before refreshing the observation details - so we'll let the server update the comment
                 // list (otherwise, it won't return the new comment)
@@ -1019,55 +986,28 @@ public class INaturalistServiceImplementation {
                 }
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                JSONObject observationJson = getObservationJson(observationId, false, false);
-
-                Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
-
-                if (observationJson == null) {
-                    reply.putExtra(OBSERVATION_RESULT, (Serializable)null);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, (String)null);
-                } else {
-                    Observation observation = new Observation(new BetterJSONObject(observationJson));
-
-                    reply.putExtra(OBSERVATION_RESULT, observation);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, observation != null ? observationJson.toString() : null);
-                }
-                LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
+                replyWithObservation(observationId, getObservationJson(observationId, false, false));
 
             } else if (action.equals(ACTION_UPDATE_COMMENT)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
                 int commentId = intent.getIntExtra(COMMENT_ID, 0);
                 String body = intent.getStringExtra(COMMENT_BODY);
-                updateComment(commentId, observationId, body);
+                if (updateComment(commentId, observationId, body)) {
+                    UnsentText.sent(mApp, UnsentText.editedComment(commentId), body);
+                } else {
+                    showToast(R.string.edit_unconfirmed);
+                }
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                JSONObject observationJson = getObservationJson(observationId, false, false);
-
-                if (observationJson != null) {
-                    Observation observation = new Observation(new BetterJSONObject(observationJson));
-
-                    Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
-                    reply.putExtra(OBSERVATION_RESULT, observation);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, observationJson.toString());
-                    LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
-                }
+                replyWithObservation(observationId, getObservationJson(observationId, false, false));
 
             } else if (action.equals(ACTION_DELETE_COMMENT)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
                 int commentId = intent.getIntExtra(COMMENT_ID, 0);
-                deleteComment(commentId);
+                if (!deleteComment(commentId)) showToast(R.string.change_unconfirmed);
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                JSONObject observationJson = getObservationJson(observationId, false, false);
-
-                if (observationJson != null) {
-                    Observation observation = new Observation(new BetterJSONObject(observationJson));
-
-                    Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
-                    reply.putExtra(OBSERVATION_RESULT, observation);
-                    reply.putExtra(OBSERVATION_JSON_RESULT, observationJson.toString());
-                    LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
-                }
+                replyWithObservation(observationId, getObservationJson(observationId, false, false));
 
             } else if (action.equals(ACTION_GUIDE_XML)) {
                 int guideId = intent.getIntExtra(ACTION_GUIDE_ID, 0);
@@ -1547,6 +1487,10 @@ public class INaturalistServiceImplementation {
 
         } catch (AuthenticationException e) {
             syncFailed = true;
+            if (REPLIES_WITH_OBSERVATION.contains(action)) {
+                // The screen is waiting for a reply
+                replyWithObservation(intent.getIntExtra(OBSERVATION_ID, 0), null);
+            }
             if (!mPassive) {
                 requestCredentials();
             }
@@ -1811,6 +1755,8 @@ public class INaturalistServiceImplementation {
             Logger.tag(TAG).error(e);
         }
 
+        repairSoundLinks();
+
         if (idsToSync == null) {
             mApp.notify(mContext.getString(R.string.preparing), mContext.getString(R.string.preparing));
 
@@ -1925,7 +1871,12 @@ public class INaturalistServiceImplementation {
 
             c.moveToFirst();
             while (!c.isAfterLast()) {
-                observationIdsToSync.add(c.getInt(c.getColumnIndexOrThrow(ProjectFieldValue.OBSERVATION_ID)));
+                // This is the server's ID, unless the observation is still new
+                String fieldObsId = String.valueOf(c.getInt(c.getColumnIndexOrThrow(ProjectFieldValue.OBSERVATION_ID)));
+                try (Cursor obsc = mContext.getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
+                        "id = ? OR (id IS NULL AND _id = ?)", new String[]{fieldObsId, fieldObsId}, Observation.DEFAULT_SORT_ORDER)) {
+                    while (obsc.moveToNext()) observationIdsToSync.add(obsc.getInt(obsc.getColumnIndexOrThrow(Observation._ID)));
+                }
                 c.moveToNext();
             }
 
@@ -1981,10 +1932,6 @@ public class INaturalistServiceImplementation {
         c.moveToFirst();
 
         while (!c.isAfterLast()) {
-            if (DraftUpload.held(mApp, c)) {
-                c.moveToNext();
-                continue;
-            }
             int totalObs = c.getCount();
             mApp.notify(mContext.getString(R.string.syncing_observations),
                     mContext.getResources().getQuantityString(
@@ -1995,10 +1942,20 @@ public class INaturalistServiceImplementation {
                     )
             );
 
-            Observation observation = new Observation(c);
+            // Read it again, as it may have been edited or deleted since the upload started
+            Observation observation = readObservation(c.getInt(c.getColumnIndexOrThrow(Observation._ID)));
+            if ((observation == null) || Boolean.TRUE.equals(observation.is_deleted)) {
+                c.moveToNext();
+                continue;
+            }
 
             // Make sure observation is not currently being edited by user (split-observation bug)
             if (mApp.isObservationCurrentlyBeingEdited(observation._id)) {
+                c.moveToNext();
+                continue;
+            }
+
+            if (isHeldDraft(observation._id)) {
                 c.moveToNext();
                 continue;
             }
@@ -2263,6 +2220,11 @@ public class INaturalistServiceImplementation {
                 // Update current observation's taxon preferred common name
                 Observation obs = new Observation(c);
                 c.close();
+                if (obs.hasUnsyncedEdits()) {
+                    // Another species may have been chosen here. Leave it for after the upload.
+                    currentObsId = obs.id;
+                    continue;
+                }
                 obs.setPreferredCommonName(currentObs);
                 Logger.tag(TAG).debug(String.format(Locale.ENGLISH, "redownloadOldObservationsForTaxonNames - Common name for observation %d: %s", currentId, obs.preferred_common_name));
                 ContentValues cv = obs.getContentValues();
@@ -3034,6 +2996,25 @@ public class INaturalistServiceImplementation {
         return true;
     }
 
+    /** Earlier versions linked a downloaded sound by the server's observation ID instead of the local one */
+    private void repairSoundLinks() {
+        List<ObservationSound> sounds = new ArrayList<>();
+        try (Cursor c = mContext.getContentResolver().query(ObservationSound.CONTENT_URI, ObservationSound.PROJECTION,
+                "id IS NOT NULL AND _observation_id = observation_id", null, ObservationSound.DEFAULT_SORT_ORDER)) {
+            while (c.moveToNext()) sounds.add(new ObservationSound(c));
+        }
+
+        for (ObservationSound sound : sounds) {
+            try (Cursor c = mContext.getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
+                    "id = ?", new String[]{String.valueOf(sound.observation_id)}, Observation.DEFAULT_SORT_ORDER)) {
+                if (!c.moveToFirst()) continue;
+                ContentValues cv = new ContentValues();
+                cv.put(ObservationSound._OBSERVATION_ID, c.getInt(c.getColumnIndexOrThrow(Observation._ID)));
+                mContext.getContentResolver().update(sound.getUri(), cv, null, null);
+            }
+        }
+    }
+
     private boolean deleteObservationSounds(Observation observation) throws AuthenticationException, CancelSyncException, SyncFailedException {
         // Remotely delete any locally-removed observation sounds
         Cursor c = mContext.getContentResolver().query(ObservationSound.CONTENT_URI,
@@ -3143,7 +3124,7 @@ public class INaturalistServiceImplementation {
             // Remotely delete selected observations only
             c = mContext.getContentResolver().query(Observation.CONTENT_URI,
                     Observation.PROJECTION,
-                    "_id in (" + StringUtils.join(ArrayUtils.toObject(idsToDelete), ",") + ")",
+                    "is_deleted = 1 AND _id in (" + StringUtils.join(ArrayUtils.toObject(idsToDelete), ",") + ")",
                     null,
                     Observation.DEFAULT_SORT_ORDER);
         } else {
@@ -3162,46 +3143,47 @@ public class INaturalistServiceImplementation {
         }
 
         // for each observation DELETE to /observations/:id
-        ArrayList<Integer> obsIds = new ArrayList<Integer>();
-        ArrayList<String> obsUUIDs = new ArrayList<String>();
-        ArrayList<Integer> internalObsIds = new ArrayList<Integer>();
         c.moveToFirst();
         while (c.isAfterLast() == false) {
             Observation observation = new Observation(c);
             Logger.tag(TAG).debug("deleteObservations: Deleting " + observation);
-            JSONArray results = delete(API_HOST + "/observations/" + observation.id, null);
-            if ((results == null) && (mLastStatusCode != HTTP_OK)) {
-                c.close();
-                throw new SyncFailedException();
+            if (observation.id != null) {
+                delete(API_HOST + "/observations/" + observation.id, null);
+                // Not found means that it was already deleted, e.g. because the reply to an earlier try got lost
+                if (!lastRequestSucceeded() && (mLastStatusCode != HTTP_NOT_FOUND)) {
+                    Logger.tag(TAG).error("deleteObservations: Error for " + observation.id + ": " + mLastStatusCode);
+                    c.close();
+                    throw new SyncFailedException();
+                }
             }
 
-            obsIds.add(observation.id);
-            obsUUIDs.add('"' + observation.uuid + '"');
-            internalObsIds.add(observation._id);
+            // Only this one. Others may still be waiting to be deleted on the server.
+            deleteObservationLocally(observation);
             c.moveToNext();
         }
-
-        Logger.tag(TAG).debug("deleteObservations: Deleted IDs: " + obsIds);
         c.close();
-
-        // Now it's safe to delete all of the observations locally
-        mContext.getContentResolver().delete(Observation.CONTENT_URI, "is_deleted = 1", null);
-        // Delete associated project-fields and photos
-        int count1 = mContext.getContentResolver().delete(ObservationPhoto.CONTENT_URI, "observation_id in (" + StringUtils.join(obsIds, ",") + ")", null);
-        int count2 = mContext.getContentResolver().delete(ObservationPhoto.CONTENT_URI, "observation_uuid in (" + StringUtils.join(obsUUIDs, ",") + ")", null);
-        int count3 = mContext.getContentResolver().delete(ObservationSound.CONTENT_URI, "observation_id in (" + StringUtils.join(obsIds, ",") + ")", null);
-        int count4 = mContext.getContentResolver().delete(ObservationSound.CONTENT_URI, "observation_uuid in (" + StringUtils.join(obsUUIDs, ",") + ")", null);
-        int count5 = mContext.getContentResolver().delete(ProjectObservation.CONTENT_URI, "observation_id in (" + StringUtils.join(obsIds, ",") + ")", null);
-        int count6 = mContext.getContentResolver().delete(ProjectFieldValue.CONTENT_URI, "observation_id in (" + StringUtils.join(obsIds, ",") + ")", null);
-        int count7 = mContext.getContentResolver().delete(ObservationPhoto.CONTENT_URI, "_observation_id in (" + StringUtils.join(internalObsIds, ",") + ")", null);
-        int count8 = mContext.getContentResolver().delete(ObservationSound.CONTENT_URI, "_observation_id in (" + StringUtils.join(internalObsIds, ",") + ")", null);
-
-        Logger.tag(TAG).debug("deleteObservations: " + count1 + ":" + count2 + ":" + count3 + ":" + count4 + ":" + count5 + ":" + count6 + ":" + count7 + ":" + count8);
-
 
         checkForCancelSync();
 
         return true;
+    }
+
+    private void deleteObservationLocally(Observation observation) {
+        ContentResolver resolver = mContext.getContentResolver();
+        // Also deletes the photos and sounds that are linked by _id
+        resolver.delete(observation.getUri(), null, null);
+        if (observation.uuid != null) {
+            String[] uuid = {observation.uuid};
+            resolver.delete(ObservationPhoto.CONTENT_URI, "observation_uuid = ?", uuid);
+            resolver.delete(ObservationSound.CONTENT_URI, "observation_uuid = ?", uuid);
+        }
+        if (observation.id != null) {
+            String[] id = {String.valueOf(observation.id)};
+            resolver.delete(ObservationPhoto.CONTENT_URI, "observation_id = ?", id);
+            resolver.delete(ObservationSound.CONTENT_URI, "observation_id = ?", id);
+            resolver.delete(ProjectObservation.CONTENT_URI, "observation_id = ?", id);
+            resolver.delete(ProjectFieldValue.CONTENT_URI, "observation_id = ?", id);
+        }
     }
 
     private void checkForCancelSync() throws CancelSyncException {
@@ -3260,20 +3242,22 @@ public class INaturalistServiceImplementation {
         put(API_HOST + "/observations/" + obsId + "/viewed_updates", (JSONObject) null);
     }
 
-    private void restoreIdentification(int identificationId) throws AuthenticationException {
+    private boolean restoreIdentification(int identificationId) throws AuthenticationException {
         JSONObject paramsJson = new JSONObject();
         JSONObject paramsJsonIdentification = new JSONObject();
         try {
             paramsJsonIdentification.put("current", true);
             paramsJson.put("identification", paramsJsonIdentification);
 
-            JSONArray arrayResult = put(API_HOST + "/identifications/" + identificationId, paramsJson);
+            put(API_HOST + "/identifications/" + identificationId, paramsJson);
+            return lastRequestSucceeded();
         } catch (JSONException e) {
             Logger.tag(TAG).error(e);
+            return false;
         }
     }
 
-    private void updateIdentification(int observationId, int identificationId, int taxonId, String body) throws AuthenticationException {
+    private boolean updateIdentification(int observationId, int identificationId, int taxonId, String body) throws AuthenticationException {
         JSONObject params = new JSONObject();
         JSONObject id = new JSONObject();
         try {
@@ -3288,6 +3272,7 @@ public class INaturalistServiceImplementation {
 
 
         put(API_HOST + "/identifications/" + identificationId, params);
+        return lastRequestSucceeded();
     }
 
     private void addIdentification(int observationId, int taxonId, String body, boolean disagreement, boolean fromVision) throws AuthenticationException {
@@ -3453,7 +3438,7 @@ public class INaturalistServiceImplementation {
         }
     }
 
-    private void updateComment(int commentId, int observationId, String body) throws AuthenticationException {
+    private boolean updateComment(int commentId, int observationId, String body) throws AuthenticationException {
         JSONObject params = new JSONObject();
         JSONObject comment = new JSONObject();
         try {
@@ -3467,13 +3452,15 @@ public class INaturalistServiceImplementation {
 
 
         put(API_HOST + "/comments/" + commentId, params);
+        return lastRequestSucceeded();
     }
 
-    private void deleteComment(int commentId) throws AuthenticationException {
+    private boolean deleteComment(int commentId) throws AuthenticationException {
         delete(API_HOST + "/comments/" + commentId, null);
+        return lastRequestSucceeded();
     }
 
-    private void addComment(int observationId, String body) throws AuthenticationException {
+    private boolean addComment(int observationId, String body) throws AuthenticationException {
         JSONObject params = new JSONObject();
         JSONObject comment = new JSONObject();
         try {
@@ -3487,6 +3474,7 @@ public class INaturalistServiceImplementation {
 
 
         post(API_HOST + "/comments", params);
+        return lastRequestSucceeded();
     }
 
     private boolean postObservation(Observation observation) throws AuthenticationException, CancelSyncException, SyncFailedException {
@@ -3545,6 +3533,18 @@ public class INaturalistServiceImplementation {
         }
 
         return true;
+    }
+
+    /** Screens show a spinner until this arrives, so it's also sent if the observation couldn't be loaded (null) */
+    private void replyWithObservation(int observationId, JSONObject json) {
+        Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
+        reply.putExtra(OBSERVATION_RESULT, json == null ? null : new Observation(new BetterJSONObject(json)));
+        reply.putExtra(OBSERVATION_JSON_RESULT, json == null ? null : json.toString());
+        LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
+    }
+
+    private void showToast(int message) {
+        mHandler.post(() -> Toast.makeText(mContext.getApplicationContext(), message, Toast.LENGTH_LONG).show());
     }
 
     private JSONObject getObservationJson(int id, boolean authenticated, boolean includeNewProjects) throws AuthenticationException {
@@ -5327,6 +5327,20 @@ public class INaturalistServiceImplementation {
         return (json != null);
     }
 
+    /** Replaces the value on this phone, unless that one still has to be uploaded */
+    private void saveDownloadedField(int observationId, ProjectFieldValue field) {
+        try (Cursor c = mContext.getContentResolver().query(ProjectFieldValue.CONTENT_URI, ProjectFieldValue.PROJECTION,
+                "observation_id = ? AND field_id = ? AND (_synced_at IS NULL OR _updated_at > _synced_at)",
+                new String[]{String.valueOf(observationId), String.valueOf(field.field_id)}, ProjectFieldValue.DEFAULT_SORT_ORDER)) {
+            if (c.getCount() > 0) return;
+        }
+        // The values that come with an observation don't mention which one they belong to
+        field.observation_id = observationId;
+        ContentValues cv = field.getContentValues();
+        cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis());
+        mContext.getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+    }
+
     private boolean syncObservationFields(Observation observation) throws AuthenticationException, CancelSyncException, SyncFailedException {
         if ((observation.id == null) || (mProjectFieldValues == null)) {
             // Observation hasn't been synced yet - no way to sync its project fields
@@ -5399,9 +5413,7 @@ public class INaturalistServiceImplementation {
             } else {
                 remoteField = fields.get(Integer.valueOf(localField.field_id));
 
-                if ((remoteField.updated_at != null) && (remoteField.updated_at.before(localField._updated_at))) {
-                    shouldOverwriteRemote = true;
-                }
+                shouldOverwriteRemote = localField.isNewerThan(remoteField);
             }
 
             if (shouldOverwriteRemote) {
@@ -5432,6 +5444,8 @@ public class INaturalistServiceImplementation {
                             handleProjectFieldErrors(localField.observation_id, projectField.project_id);
                         }
                         c2.close();
+                        // Keep the value that was entered here, so that it can be corrected
+                        fields.remove(Integer.valueOf(localField.field_id));
                         c.moveToNext();
                         checkForCancelSync();
                         continue;
@@ -5442,7 +5456,6 @@ public class INaturalistServiceImplementation {
                 // Overwrite local value
                 localField.created_at = remoteField.created_at;
                 localField.id = remoteField.id;
-                localField.observation_id = remoteField.observation_id;
                 localField.field_id = remoteField.field_id;
                 localField.value = remoteField.value;
                 localField.updated_at = remoteField.updated_at;
@@ -5467,9 +5480,7 @@ public class INaturalistServiceImplementation {
         }
 
         for (ProjectFieldValue field : fields.values()) {
-            ContentValues cv = field.getContentValues();
-            cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis());
-            mContext.getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+            saveDownloadedField(observation.id, field);
 
             c = mContext.getContentResolver().query(ProjectField.CONTENT_URI, ProjectField.PROJECTION,
                     "field_id = " + field.field_id, null, Project.DEFAULT_SORT_ORDER);
@@ -5578,9 +5589,7 @@ public class INaturalistServiceImplementation {
             } else {
                 remoteField = fields.get(Integer.valueOf(localField.field_id));
 
-                if (remoteField.updated_at.before(localField._updated_at)) {
-                    shouldOverwriteRemote = true;
-                }
+                shouldOverwriteRemote = localField.isNewerThan(remoteField);
             }
 
             if (shouldOverwriteRemote) {
@@ -5611,6 +5620,8 @@ public class INaturalistServiceImplementation {
                             handleProjectFieldErrors(localField.observation_id, projectField.project_id);
                         }
                         c2.close();
+                        // Keep the value that was entered here, so that it can be corrected
+                        fields.remove(Integer.valueOf(localField.field_id));
                         c.moveToNext();
                         checkForCancelSync();
                         continue;
@@ -5621,7 +5632,6 @@ public class INaturalistServiceImplementation {
                 // Overwrite local value
                 localField.created_at = remoteField.created_at;
                 localField.id = remoteField.id;
-                localField.observation_id = remoteField.observation_id;
                 localField.field_id = remoteField.field_id;
                 localField.value = remoteField.value;
                 localField.updated_at = remoteField.updated_at;
@@ -5641,11 +5651,9 @@ public class INaturalistServiceImplementation {
         mApp.setObservationIdBeingSynced(INaturalistApp.NO_OBSERVATION);
 
         // Next, add any new observation fields
-        for (Hashtable<Integer, ProjectFieldValue> fields : mProjectFieldValues.values()) {
-            for (ProjectFieldValue field : fields.values()) {
-                ContentValues cv = field.getContentValues();
-                cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis());
-                mContext.getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+        for (Map.Entry<Integer, Hashtable<Integer, ProjectFieldValue>> observationFields : mProjectFieldValues.entrySet()) {
+            for (ProjectFieldValue field : observationFields.getValue().values()) {
+                saveDownloadedField(observationFields.getKey(), field);
 
                 c = mContext.getContentResolver().query(ProjectField.CONTENT_URI, ProjectField.PROJECTION,
                         "field_id = " + field.field_id, null, Project.DEFAULT_SORT_ORDER);
@@ -5840,6 +5848,17 @@ public class INaturalistServiceImplementation {
         }
     }
 
+    /** A request that gets no reply must not look like it got the reply to the one before it */
+    private void forgetLastResponse() {
+        mLastStatusCode = 0;
+        mResponseErrors = null;
+        mLastResponseJson = null;
+    }
+
+    private boolean lastRequestSucceeded() {
+        return mResponseErrors == null && mLastStatusCode >= 200 && mLastStatusCode < 300;
+    }
+
     private JSONArray request(String url, String method, ArrayList<Pair<String, String>> params, JSONObject jsonContent, boolean authenticated, boolean useJWTToken, boolean allowAnonymousJWTToken) throws AuthenticationException {
         OkHttpClient client = SharedHttpClient.get().newBuilder()
                 .followRedirects(true)
@@ -5855,6 +5874,7 @@ public class INaturalistServiceImplementation {
 
         mRetryAfterDate = null;
         mServiceUnavailable = false;
+        forgetLastResponse();
 
         Logger.tag(TAG).debug(String.format(Locale.ENGLISH, "URL: %s - %s (params: %s / %s)", method, url, (params != null ? params.toString() : "null"), (jsonContent != null ? jsonContent.toString() : "null")));
 
@@ -5924,7 +5944,10 @@ public class INaturalistServiceImplementation {
             if (useJWTToken && allowAnonymousJWTToken && (mCredentials == null)) {
                 // User not logged in, but allow using anonymous JWT
                 String anonymousToken = getAnonymousJWTToken();
-                if (anonymousToken == null) return null;
+                if (anonymousToken == null) {
+                    forgetLastResponse();
+                    return null;
+                }
                 requestBuilder.addHeader("Authorization", anonymousToken);
             } else {
                 ensureCredentials();
@@ -5935,6 +5958,7 @@ public class INaturalistServiceImplementation {
                     if (jwtToken == null) {
                         // Could not renew JWT token due to connectivity issues
                         Logger.tag(TAG).error("JWT Token is null");
+                        forgetLastResponse();
                         return null;
                     }
                     requestBuilder.addHeader("Authorization", jwtToken);
@@ -5951,8 +5975,8 @@ public class INaturalistServiceImplementation {
         requestBuilder.addHeader("Accept-Language", mApp.getPrefLocale());
 
         try {
-            mResponseErrors = null;
-            mLastResponseJson = null;
+            // Again, as getting a token above was a request of its own
+            forgetLastResponse();
 
             Request request = requestBuilder.method(method, requestBody).build();
             Response response = client.newCall(request).execute();
@@ -6381,22 +6405,7 @@ public class INaturalistServiceImplementation {
             while (c.isAfterLast() == false) {
                 observation = new Observation(c);
                 jsonObservation = jsonObservationsById.get(observation.id);
-                boolean isModified = observation.merge(jsonObservation);
-
-                Logger.tag(TAG).debug("syncJson - updating existing: " + observation.id + ":" + observation._id + ":" + observation.preferred_common_name + ":" + observation.taxon_id + "; updated at = " + observation._updated_at + " / " + observation._updated_at);
-                Logger.tag(TAG).debug("syncJson - remote obs: " + jsonObservation.id + ":" + jsonObservation.preferred_common_name + ":" + jsonObservation.taxon_id + "; updated_at = " + jsonObservation.updated_at );
-
-                cv = observation.getContentValues();
-                if (observation._updated_at.before(jsonObservation.updated_at)) {
-                    // Remote observation is newer (and thus has overwritten the local one) - update its
-                    // sync at time so we won't update the remote servers later on (since we won't
-                    // accidentally consider this an updated record)
-                    cv.put(Observation._SYNCED_AT, System.currentTimeMillis());
-                } else {
-                    // Only details missing here were filled in from the server. That is not an edit to upload,
-                    // and an edit that is still waiting must stay so.
-                    cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
-                }
+                Logger.tag(TAG).debug("syncJson - updating existing: " + observation + "; remote: " + jsonObservation);
 
                 // Add any new photos that were added remotely
                 ArrayList<Integer> observationPhotoIds = new ArrayList<Integer>();
@@ -6533,7 +6542,7 @@ public class INaturalistServiceImplementation {
                         continue;
                     }
                     ContentValues oscv = sound.getContentValues();
-                    oscv.put(ObservationSound._OBSERVATION_ID, sound.observation_id);
+                    oscv.put(ObservationSound._OBSERVATION_ID, observation._id);
                     oscv.put(ObservationSound.ID, sound.id);
 
                     Cursor obsc = mContext.getContentResolver().query(Observation.CONTENT_URI,
@@ -6574,11 +6583,7 @@ public class INaturalistServiceImplementation {
                 }
 
 
-                if (isModified) {
-                    // Only update the DB if needed
-                    Logger.tag(TAG).debug("syncJson: Updating observation: " + observation.id + ":" + observation._id);
-                    mContext.getContentResolver().update(observation.getUri(), cv, null, null);
-                }
+                saveDownloaded(observation, jsonObservation);
                 existingIds.add(observation.id);
                 c.moveToNext();
             }
@@ -6761,6 +6766,78 @@ public class INaturalistServiceImplementation {
         }
     }
 
+    private Observation readObservation(int internalId) {
+        try (Cursor c = mContext.getContentResolver().query(ContentUris.withAppendedId(Observation.CONTENT_URI, internalId),
+                Observation.PROJECTION, null, null, Observation.DEFAULT_SORT_ORDER)) {
+            return c.moveToFirst() ? new Observation(c) : null;
+        }
+    }
+
+    private boolean isHeldDraft(int internalId) {
+        try (Cursor c = mContext.getContentResolver().query(ContentUris.withAppendedId(Observation.CONTENT_URI, internalId),
+                Observation.PROJECTION, null, null, Observation.DEFAULT_SORT_ORDER)) {
+            return c.moveToFirst() && DraftUpload.held(mApp, c);
+        }
+    }
+
+    /** Saves the values, unless the user saved an edit after the observation was read */
+    private boolean updateIfUnchanged(Observation read, ContentValues cv) {
+        String where = read._updated_at == null ? "_updated_at IS NULL" : "_updated_at = " + read._updated_at.getTime();
+        return mContext.getContentResolver().update(read.getUri(), cv, where, null) > 0;
+    }
+
+    /** The edit stays waiting to be uploaded, on top of what the server has now */
+    private void keepEditMadeDuringUpload(int internalId, JSONObject uploaded, Observation server) {
+        Observation edited;
+        while ((edited = readObservation(internalId)) != null) {
+            Logger.tag(TAG).info("Observation " + internalId + " was edited while it was being uploaded");
+            edited.mergeKeepingEdits(uploaded, server);
+            ContentValues cv = edited.getContentValues(true);
+            cv.put(Observation._SYNCED_AT, edited._updated_at.getTime() - 1);
+            cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
+            if (updateIfUnchanged(edited, cv)) {
+                ObservationEdits.save(mContext, internalId, ObservationEdits.fields(server));
+                return;
+            }
+        }
+    }
+
+    /** Saves the server's copy of an observation that is already on this phone */
+    private void saveDownloaded(Observation saved, Observation server) {
+        while (saved != null) {
+            ContentValues cv;
+            boolean pending = saved.hasUnsyncedEdits();
+            if (pending) {
+                // An outdated reply
+                if ((saved.updated_at != null) && (server.updated_at != null) && server.updated_at.before(saved.updated_at)) return;
+                saved.mergeKeepingEdits(ObservationEdits.load(mContext, saved._id), server);
+                cv = saved.getContentValues(true);
+                // The edit must stay waiting to be uploaded
+                cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
+            } else {
+                // Only update the DB if needed
+                if (!saved.merge(server)) return;
+                cv = saved.getContentValues();
+                if ((server.updated_at != null) && saved._updated_at.before(server.updated_at)) {
+                    // Remote observation is newer (and thus has overwritten the local one) - update its
+                    // sync at time so we won't update the remote servers later on (since we won't
+                    // accidentally consider this an updated record)
+                    cv.put(Observation._SYNCED_AT, System.currentTimeMillis());
+                } else {
+                    // Only details missing here were filled in from the server. That is not an edit to upload.
+                    cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
+                }
+            }
+
+            Logger.tag(TAG).debug("saveDownloaded: Updating observation: " + saved.id + ":" + saved._id + "; pending: " + pending);
+            if (updateIfUnchanged(saved, cv)) {
+                if (pending) ObservationEdits.save(mContext, saved._id, ObservationEdits.fields(server));
+                return;
+            }
+            saved = readObservation(saved._id);
+        }
+    }
+
     private boolean handleObservationResponse(Observation observation, JSONArray response) {
         try {
             if (response == null || response.length() != 1) {
@@ -6793,11 +6870,12 @@ public class INaturalistServiceImplementation {
             if (json.optInt("id", 0) <= 0) return false;
             Observation jsonObservation = new Observation(o);
             Logger.tag(TAG).debug("handleObservationResponse: jsonObservation: " + jsonObservation);
+            JSONObject uploaded = ObservationEdits.fields(observation);
             observation.merge(jsonObservation);
             Logger.tag(TAG).debug("handleObservationResponse: merged obs: " + observation);
             ContentValues cv = observation.getContentValues();
             cv.put(Observation._SYNCED_AT, System.currentTimeMillis());
-            mContext.getContentResolver().update(observation.getUri(), cv, null, null);
+            if (!updateIfUnchanged(observation, cv)) keepEditMadeDuringUpload(observation._id, uploaded, jsonObservation);
         } catch (JSONException e) {
             Logger.tag(TAG).error(e);
             return false;

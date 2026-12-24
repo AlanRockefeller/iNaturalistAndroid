@@ -2793,6 +2793,13 @@ public class ObservationEditor extends Fragment {
      * MISC
      */
     
+    /** An unchanged value must not be uploaded over one that was changed on the website */
+    private boolean isSavedFieldValue(ProjectFieldValue fieldValue) {
+        try (Cursor c = getActivity().getContentResolver().query(fieldValue.getUri(), ProjectFieldValue.PROJECTION, null, null, null)) {
+            return c.moveToFirst() && fieldValue.value.equals(new ProjectFieldValue(c).value);
+        }
+    }
+
     private void saveProjectFields() {
         if (mProjectFieldValues == null) return;
         
@@ -2807,7 +2814,7 @@ public class ObservationEditor extends Fragment {
                 cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis() - 100);
                 Uri newRow = getActivity().getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
                 getActivity().getContentResolver().update(newRow, fieldValue.getContentValues(), null, null);
-            } else {
+            } else if (!isSavedFieldValue(fieldValue)) {
                 // Update field value
                 getActivity().getContentResolver().update(fieldValue.getUri(), fieldValue.getContentValues(), null, null);
             }

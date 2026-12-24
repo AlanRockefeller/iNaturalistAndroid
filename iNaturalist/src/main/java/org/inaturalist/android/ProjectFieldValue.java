@@ -113,6 +113,11 @@ public class ProjectFieldValue implements BaseColumns, Serializable {
         this.value = o.getString("value");
     }
 
+    /** The server doesn't always tell when its value was changed. A value that still has to be uploaded counts then. */
+    boolean isNewerThan(ProjectFieldValue remote) {
+        return (remote.updated_at == null) || remote.updated_at.before(_updated_at);
+    }
+
     @Override
     public String toString() {
         return "ProjectFieldValue(id: " + id + ", _id: " + _id + ")";

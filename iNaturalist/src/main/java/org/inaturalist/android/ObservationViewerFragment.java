@@ -230,6 +230,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     @State public String mTaxonJson;
     private boolean mShowComments;
     @State public int mCommentCount;
+    private boolean mActivityLoadFailed = false;
     @State public String mTaxonImage;
     @State public String mTaxonIdName;
     @State public String mTaxonScientificName;
@@ -1264,6 +1265,23 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         });
     }
 
+    private void retryLoadingActivity() {
+        mActivityLoadFailed = false;
+        mCommentsIds = null;
+        mFavorites = null;
+        refreshActivity();
+        refreshFavorites();
+        getCommentIdList();
+    }
+
+    /** Couldn't load the observation. Keep what is shown, and don't let it look like there is nothing. */
+    private void showActivityLoadFailed() {
+        mActivityLoadFailed = true;
+        if (mFavorites == null) mFavorites = new ArrayList<BetterJSONObject>();
+        refreshActivity();
+        refreshFavorites();
+    }
+
     private void refreshActivity() {
         SharedPreferences pref = getActivity().getSharedPreferences("iNaturalistPreferences", Activity.MODE_PRIVATE);
         String username = pref.getString("username", null);
@@ -1293,21 +1311,18 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             return;
         }
 
-        // Update observation comment/id count for signed in users observations
-        mObservation.comments_count = mObservation.last_comments_count = mCommentCount;
-        mObservation.identifications_count = mObservation.last_identifications_count = mIdCount;
-        if (mObservation.getUri() != null) {
+        // Update observation comment/id count for signed in users observations. Not known until they are loaded.
+        if (mCommentsIds != null) {
+            mObservation.comments_count = mObservation.last_comments_count = mCommentCount;
+            mObservation.identifications_count = mObservation.last_identifications_count = mIdCount;
+        }
+        if ((mCommentsIds != null) && (mObservation.getUri() != null)) {
             ContentValues cv = new ContentValues();
             cv.put(Observation.COMMENTS_COUNT, mObservation.comments_count);
             cv.put(Observation.LAST_COMMENTS_COUNT, mObservation.last_comments_count);
             cv.put(Observation.IDENTIFICATIONS_COUNT, mObservation.identifications_count);
             cv.put(Observation.LAST_IDENTIFICATIONS_COUNT, mObservation.last_identifications_count);
-            if ((mObservation._synced_at != null) && (mObservation.id != null)) {
-                Logger.tag(TAG).debug("ObservationViewerFragment - refreshActivity - " + mObservation._updated_at + " / " + mObservation._synced_at);
-                if ((mObservation._updated_at == null) || (mObservation._updated_at.before(mObservation._synced_at)) || (mObservation._updated_at.equals(mObservation._synced_at))) {
-                    cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true); // No need to sync
-                }
-            }
+            cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true); // Not an edit, so no need to sync
 
             Logger.tag(TAG).debug("ObservationViewerFragment - refreshActivity - updating comment count");
             getActivity().getContentResolver().update(mObservation.getUri(), cv, null, null);
@@ -1317,12 +1332,16 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         mActivityLoginSignUpButtons.setVisibility(View.GONE);
         mSyncToAddCommentsIds.setVisibility(View.GONE);
 
+        mNoActivityMessage.setText(mActivityLoadFailed ? R.string.activity_load_failed : R.string.leave_a_comment);
+        mNoActivityMessage.setOnClickListener(mActivityLoadFailed ? v -> retryLoadingActivity() : null);
+        mNoActivityMessage.setClickable(mActivityLoadFailed);
+
         if (mCommentsIds == null) {
-            // Still loading
-            mLoadingActivity.setVisibility(View.VISIBLE);
+            // Still loading, or couldn't be loaded
+            mLoadingActivity.setVisibility(mActivityLoadFailed ? View.GONE : View.VISIBLE);
             mCommentsIdsList.setVisibility(View.GONE);
-            mActivityButtons.setVisibility(View.GONE);
-            mNoActivityMessage.setVisibility(View.GONE);
+            mActivityButtons.setVisibility(mActivityLoadFailed ? View.VISIBLE : View.GONE);
+            mNoActivityMessage.setVisibility(mActivityLoadFailed ? View.VISIBLE : View.GONE);
             return;
         }
 
@@ -1330,7 +1349,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         mCommentsIdsList.setVisibility(View.VISIBLE);
         mActivityButtons.setVisibility(View.VISIBLE);
 
-        if (mCommentsIds.size() == 0) {
+        if (mActivityLoadFailed || mCommentsIds.size() == 0) {
             mNoActivityMessage.setVisibility(View.VISIBLE);
         } else {
             mNoActivityMessage.setVisibility(View.GONE);
@@ -1395,7 +1414,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 // Specify the type of input expected; getActivity(), for example, sets the input as a password, and will mask the text
                 input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
                 input.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT, LinearLayout.LayoutParams.FILL_PARENT));
-                input.setText(id.getString("body"));
+                final String unsentKey = UnsentText.editedIdentification(id.getInt("id"));
+                final String unsent = UnsentText.get(mApp, unsentKey);
+                input.setText(unsent != null ? unsent : id.getString("body"));
                 input.setSelection(input.getText().length());
 
                 new Handler().postDelayed(new Runnable() {
@@ -1425,12 +1446,14 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                                 serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                                 serviceIntent.putExtra(INaturalistService.IDENTIFICATION_BODY, body);
                                 serviceIntent.putExtra(INaturalistService.TAXON_ID, id.getInt("taxon_id"));
+                                UnsentText.keep(mApp, unsentKey, body);
                                 INaturalistService.callService(getActivity(), serviceIntent);
                             }
                         },
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
+                                UnsentText.discard(mApp, unsentKey);
                                 dialog.cancel();
                             }
                         });
@@ -1468,7 +1491,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 // Specify the type of input expected; getActivity(), for example, sets the input as a password, and will mask the text
                 input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
                 input.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT, LinearLayout.LayoutParams.FILL_PARENT));
-                input.setText(comment.getString("body"));
+                final String unsentKey = UnsentText.editedComment(comment.getInt("id"));
+                final String unsent = UnsentText.get(mApp, unsentKey);
+                input.setText(unsent != null ? unsent : comment.getString("body"));
                 input.setSelection(input.getText().length());
 
                 new Handler().postDelayed(new Runnable() {
@@ -1497,12 +1522,14 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                                 serviceIntent.putExtra(INaturalistService.COMMENT_ID, comment.getInt("id"));
                                 serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                                 serviceIntent.putExtra(INaturalistService.COMMENT_BODY, commentBody);
+                                UnsentText.keep(mApp, unsentKey, commentBody);
                                 INaturalistService.callService(getActivity(), serviceIntent);
                             }
                         },
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
+                                UnsentText.discard(mApp, unsentKey);
                                 dialog.cancel();
                             }
                         });
@@ -1561,7 +1588,10 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                     }
                 }, 100);
 
-                mAddCommentText.setText("");
+                // Text that may not have been sent before
+                String unsent = UnsentText.get(mApp, UnsentText.newComment(mObservation.id));
+                mAddCommentText.setText(unsent == null ? "" : unsent);
+                mAddCommentText.setSelection(mAddCommentText.length());
 
                 SharedPreferences pref = mApp.getPrefs();
                 String username = pref.getString("username", null);
@@ -1572,7 +1602,12 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                     public void onClick(View v) {
                         String comment = mAddCommentText.getText().toString();
 
+                        // Refresh the comment/id list
+                        IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
+                        BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
+
                         // Add the comment
+                        UnsentText.keep(mApp, UnsentText.newComment(mObservation.id), comment);
                         Intent serviceIntent = new Intent(INaturalistService.ACTION_ADD_COMMENT, null, getActivity(), INaturalistService.class);
                         serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                         serviceIntent.putExtra(INaturalistService.COMMENT_BODY, comment);
@@ -1580,12 +1615,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
                         mCommentMentions.dismiss();
 
-                        mCommentsIds = null;
-                        refreshActivity();
-
-                        // Refresh the comment/id list
-                        IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
-                        BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
+                        // Keep the current list visible, in case the refresh fails
+                        mLoadingActivity.setVisibility(View.VISIBLE);
 
                         mAddCommentContainer.setVisibility(View.GONE);
                         mAddCommentBackground.setVisibility(View.GONE);
@@ -1612,6 +1643,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         mHelper.confirm((View) null, getString(R.string.discard_comment), new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
+                UnsentText.discard(mApp, UnsentText.newComment(mObservation.id));
                 mAddCommentContainer.setVisibility(View.GONE);
                 mAddCommentBackground.setVisibility(View.GONE);
                 dialog.dismiss();
@@ -2840,13 +2872,11 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
 
             Logger.tag(TAG).info("DownloadObservationReceiver - obs: " + observation);
             if (observation == null) {
-                // Couldn't retrieve observation details (probably deleted)
-                mCommentsIds = new ArrayList<BetterJSONObject>();
-                mFavorites = new ArrayList<BetterJSONObject>();
-                refreshActivity();
-                refreshFavorites();
+                // Couldn't retrieve observation details (no connection, or deleted)
+                showActivityLoadFailed();
                 return;
             }
+            mActivityLoadFailed = false;
 
             if (!observation.id.equals(mObservation.id)) {
                 Logger.tag(TAG).error(String.format("DownloadObservationReceiver: Got old observation result for id %d, while current observation is %d", observation.id, mObservation.id));
@@ -3002,13 +3032,11 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             }
 
 	        if (observation == null) {
-	            // Couldn't retrieve observation details (probably deleted)
-	            mCommentsIds = new ArrayList<BetterJSONObject>();
-                mFavorites = new ArrayList<BetterJSONObject>();
-	            refreshActivity();
-                refreshFavorites();
+	            // Couldn't retrieve observation details (no connection, or deleted)
+	            showActivityLoadFailed();
 	            return;
 	        }
+	        mActivityLoadFailed = false;
 
             if (!observation.id.equals(mObservation.id)) {
                 Logger.tag(TAG).error(String.format("ObservationReceiver: Got old observation result for id %d, while current observation is %d", observation.id, mObservation.id));
@@ -3031,9 +3059,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                     Logger.tag(TAG).debug(String.format("Setting observation license to %s", observation.license));
                     ContentValues cv = new ContentValues();
                     cv.put(Observation.LICENSE, observation.license);
-                    if (mObservation._synced_at != null) {
-                        cv.put(Observation._SYNCED_AT, mObservation._synced_at.getTime());
-                    }
+                    // Must not make an edit that still has to be uploaded look synced
+                    cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
 
                     if (mUri != null) {
                         getActivity().getContentResolver().update(mUri, cv, null, null);
@@ -3052,9 +3079,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                                             Logger.tag(TAG).debug(String.format("Setting observation photo %d license to %s", photo.id, observation.license));
                                             cv = new ContentValues();
                                             cv.put(ObservationPhoto.LICENSE, photo.license);
-                                            if (localPhoto._synced_at != null) {
-                                                cv.put(ObservationPhoto._SYNCED_AT, localPhoto._synced_at.getTime());
-                                            }
+                                            cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
                                             getActivity().getContentResolver().update(localPhoto.getUri(), cv, null, null);
                                         }
                                     } else {

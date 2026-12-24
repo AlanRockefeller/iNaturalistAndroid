@@ -405,6 +405,8 @@ public class ObservationProvider extends ContentProvider {
         Logger.tag(TAG).debug("Insert: " + tableName + "; values: " + values.toString());
         long rowId = db.insertOrThrow(tableName, BaseColumns._ID, values);
         if (rowId >= 0) {
+            // The number may have belonged to an observation that was deleted
+            if (contentUri == Observation.CONTENT_URI) ObservationEdits.clear(getContext(), String.valueOf(rowId));
             Uri newUri = ContentUris.withAppendedId(contentUri, rowId);
             getContext().getContentResolver().notifyChange(newUri, null);
             return newUri;
@@ -426,6 +428,7 @@ public class ObservationProvider extends ContentProvider {
         case Observation.OBSERVATIONS_URI_CODE:
             // TODO delete associated observation photos
             count = db.delete(Observation.TABLE_NAME, where, whereArgs);
+            if (where == null) ObservationEdits.clearAll(getContext());
             contentUri = Observation.CONTENT_URI;
             break;
         case Observation.OBSERVATION_ID_URI_CODE:
@@ -433,6 +436,7 @@ public class ObservationProvider extends ContentProvider {
             contentUri = Observation.CONTENT_URI;
             count = db.delete(Observation.TABLE_NAME, Observation._ID + "=" + id
                     + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+            if (count > 0) ObservationEdits.clear(getContext(), id);
             delete(ObservationPhoto.CONTENT_URI, ObservationPhoto._OBSERVATION_ID + "=" + id, null);
             delete(ObservationSound.CONTENT_URI, ObservationSound._OBSERVATION_ID + "=" + id, null);
             break;
@@ -531,6 +535,15 @@ public class ObservationProvider extends ContentProvider {
                 null);
     }
 
+    /** Keeps the synced version of an observation when its first edit since then is saved */
+    private void rememberBeforeEdit(SQLiteDatabase db, String id) {
+        try (Cursor c = db.query(Observation.TABLE_NAME, Observation.PROJECTION, Observation._ID + "=" + id, null, null, null, null)) {
+            if (!c.moveToFirst()) return;
+            Observation saved = new Observation(c);
+            if (!saved.hasUnsyncedEdits()) ObservationEdits.save(getContext(), saved._id, ObservationEdits.fields(saved));
+        }
+    }
+
     @Override
     public int update(Uri uri, ContentValues values, String where, String[] whereArgs) {
         SQLiteDatabase db = mOpenHelper.getWritableDatabase();
@@ -540,6 +553,9 @@ public class ObservationProvider extends ContentProvider {
         
         int uriCode = URI_MATCHER.match(uri);
 
+        boolean isEdit = false;
+        boolean isSynced = false;
+
         if (values.containsKey(DO_NOT_CHANGE_UPDATE_TIME) && values.getAsBoolean(DO_NOT_CHANGE_UPDATE_TIME)) {
             // Do not update the _UPDATED_AT / _SYNCED_AT fields
             Logger.tag(TAG).debug("Update " + uri + ": " + values + ":" + whereArgs + " - Not changing update time");
@@ -547,11 +563,13 @@ public class ObservationProvider extends ContentProvider {
         } else if  (values.containsKey(Observation._SYNCED_AT)) {
             // if synced at is being set, updated at should *always* match exactly
             values.put(Observation._UPDATED_AT, values.getAsLong(Observation._SYNCED_AT));
+            isSynced = true;
         } else if ((uriCode != Project.PROJECTS_URI_CODE) && (uriCode != Project.PROJECT_ID_URI_CODE) &&
                 (uriCode != ProjectObservation.PROJECT_OBSERVATIONS_URI_CODE) && (uriCode != ProjectObservation.PROJECT_OBSERVATION_ID_URI_CODE) &&
                 (uriCode != ProjectField.PROJECT_FIELDS_URI_CODE) && (uriCode != ProjectField.PROJECT_FIELD_ID_URI_CODE) &&
                 (uriCode != ObservationSound.OBSERVATION_SOUNDS_URI_CODE) && (uriCode != ObservationSound.OBSERVATION_SOUND_ID_URI_CODE)) {
             values.put(Observation._UPDATED_AT, System.currentTimeMillis());
+            isEdit = true;
         }
 
         Logger.tag(TAG).debug("Update " + uri + ": " + values + ":" + whereArgs);
@@ -564,8 +582,20 @@ public class ObservationProvider extends ContentProvider {
         case Observation.OBSERVATION_ID_URI_CODE:
             id = uri.getPathSegments().get(1);
             contentUri = Observation.CONTENT_URI;
-            count = db.update(Observation.TABLE_NAME, values, Observation._ID + "=" + id
-                    + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+            synchronized (ObservationEdits.class) {
+                if (isEdit) {
+                    rememberBeforeEdit(db, id);
+                    // The editor may have been opened before the upload that gave the observation its ID
+                    if (values.containsKey(Observation.ID) && values.get(Observation.ID) == null) values.remove(Observation.ID);
+                }
+                count = db.update(Observation.TABLE_NAME, values, Observation._ID + "=" + id
+                        + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+                if (count > 0 && isSynced) {
+                    ObservationEdits.clear(getContext(), id);
+                } else if (count > 0 && !isEdit && values.containsKey(Observation.TAXON_ID) && !values.containsKey(Observation.DESCRIPTION)) {
+                    ObservationEdits.takeServerTaxon(getContext(), Integer.parseInt(id), values);
+                }
+            }
             Logger.tag(TAG).debug("Update " + Observation.TABLE_NAME + "; " + count + ": " + values.toString());
 
             if (count > 0 && values.containsKey(Observation.ID)) {
