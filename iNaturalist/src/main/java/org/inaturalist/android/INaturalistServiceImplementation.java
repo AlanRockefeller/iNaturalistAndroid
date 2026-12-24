@@ -1485,7 +1485,7 @@ public class INaturalistServiceImplementation {
             syncFailed = true;
             if (REPLIES_WITH_OBSERVATION.contains(action)) {
                 // The screen is waiting for a reply
-                replyWithObservation(intent.getIntExtra(OBSERVATION_ID, 0), null, sLoads.incrementAndGet(), ACTION_ADD_COMMENT.equals(action));
+                replyWithObservation(intent.getIntExtra(OBSERVATION_ID, 0), null, mLoadOrder, ACTION_ADD_COMMENT.equals(action));
             }
             if (!mPassive) {
                 requestCredentials();
@@ -1870,11 +1870,7 @@ public class INaturalistServiceImplementation {
                 // This is the server's ID, unless the observation is still new. If both exist, it could be the
                 // new one's value, so it must not be sent to the other.
                 String[] fieldObsId = {String.valueOf(c.getInt(c.getColumnIndexOrThrow(ProjectFieldValue.OBSERVATION_ID)))};
-                // Earlier versions left fields of discarded observations behind. Those refer to a local number from
-                // before FIRST_LOCAL_ID, so a server ID in that range doesn't tell enough.
-                String isPublished = "id = ? AND id > (SELECT IFNULL(MAX(_id), 0) FROM " + Observation.TABLE_NAME
-                        + " WHERE _id < " + ObservationProvider.FIRST_LOCAL_ID + ")";
-                for (String owner : new String[]{"id IS NULL AND _id = ?", isPublished}) {
+                for (String owner : new String[]{"id IS NULL AND _id = ?", "id = ?"}) {
                     try (Cursor obsc = mContext.getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
                             owner, fieldObsId, Observation.DEFAULT_SORT_ORDER)) {
                         if (!obsc.moveToFirst()) continue;
@@ -3545,15 +3541,17 @@ public class INaturalistServiceImplementation {
         return true;
     }
 
-    /** Screens show a spinner until this arrives, so it's also sent if the observation couldn't be loaded (null) */
     /** Requests can overlap, so the screen has to know which reply was loaded last */
     private static final AtomicLong sLoads = new AtomicLong();
+    /** Of this request. Without a number the screen doesn't ignore the reply. */
+    private long mLoadOrder = Long.MAX_VALUE;
 
     private void loadAndReply(int observationId, boolean includeNewProjects, boolean afterComment) throws AuthenticationException {
-        long order = sLoads.incrementAndGet();
-        replyWithObservation(observationId, getObservationJson(observationId, false, includeNewProjects), order, afterComment);
+        mLoadOrder = sLoads.incrementAndGet();
+        replyWithObservation(observationId, getObservationJson(observationId, false, includeNewProjects), mLoadOrder, afterComment);
     }
 
+    /** Screens show a spinner until this arrives, so it's also sent if the observation couldn't be loaded (null) */
     private void replyWithObservation(int observationId, JSONObject json, long order, boolean afterComment) {
         Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
         reply.putExtra(OBSERVATION_RESULT, json == null ? null : new Observation(new BetterJSONObject(json)));
@@ -5559,7 +5557,7 @@ public class INaturalistServiceImplementation {
             // it belongs to has been synced)
             Cursor obsc = mContext.getContentResolver().query(Observation.CONTENT_URI,
                     Observation.PROJECTION,
-                    "id = ? AND _synced_at IS NOT NULL AND _id != ?",
+                    "id = ? AND _synced_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o._id = ? AND o.id IS NULL)",
                     new String[]{localField.observation_id.toString(), localField.observation_id.toString()},
                     ProjectFieldValue.DEFAULT_SORT_ORDER);
             int count = obsc.getCount();

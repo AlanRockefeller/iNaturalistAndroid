@@ -88,8 +88,13 @@ final class ObservationEdits {
 
     /* Stored in the database, so that an observation and its copy are saved together or not at all */
 
-    static void createTable(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_NAME + " (_id INTEGER PRIMARY KEY, fields TEXT)");
+    /** @return whether it didn't exist yet */
+    static boolean createTable(SQLiteDatabase db) {
+        try (Cursor c = db.query("sqlite_master", new String[]{"name"}, "type = 'table' AND name = ?", new String[]{TABLE_NAME}, null, null, null)) {
+            if (c.moveToFirst()) return false;
+        }
+        db.execSQL("CREATE TABLE " + TABLE_NAME + " (_id INTEGER PRIMARY KEY, fields TEXT)");
+        return true;
     }
 
     static void save(SQLiteDatabase db, String id, String fields) {

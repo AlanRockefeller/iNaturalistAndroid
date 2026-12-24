@@ -33,7 +33,9 @@ public class ObservationProvider extends ContentProvider {
     /** Saved together with an observation, see ObservationEdits */
     static final String BEFORE_EDIT = "before_edit", GET_BEFORE_EDIT = "get_before_edit";
     /** Numbers of new rows start here, far above the IDs on the server */
-    static final int FIRST_LOCAL_ID = 2000000001;
+    private static final int FIRST_LOCAL_ID = 2000000001;
+    /** Earlier versions counted from 1, so no phone got this far. Nearly all IDs on the server are higher. */
+    private static final int MAX_OLD_LOCAL_ID = 1000000;
 
     static {
         sFactory = new SQLiteCursorFactory(true);
@@ -82,8 +84,29 @@ public class ObservationProvider extends ContentProvider {
         public void onOpen(SQLiteDatabase db) {
             super.onOpen(db);
             if (db.isReadOnly()) return;
-            ObservationEdits.createTable(db);
+            db.beginTransaction();
+            try {
+                if (ObservationEdits.createTable(db)) setAsideLeftovers(db);
+                deleteLeftovers(db);
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        }
 
+        /**
+         * Once after updating. Earlier versions left fields of discarded new observations behind, under a local number that
+         * can also be the server ID of another observation. A field that was downloaded has an ID, so it isn't one of those.
+         * Without an ID it can't be told, so it must not be sent. From now on this can't happen any more.
+         */
+        private void setAsideLeftovers(SQLiteDatabase db) {
+            db.execSQL("UPDATE " + ProjectFieldValue.TABLE_NAME + " SET observation_id = -observation_id WHERE id IS NULL"
+                    + " AND observation_id > 0 AND observation_id < " + MAX_OLD_LOCAL_ID + " AND (_synced_at IS NULL OR _updated_at > _synced_at)"
+                    + " AND NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o.id IS NULL AND o._id = observation_id)"
+                    + " AND EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o.id = observation_id)");
+        }
+
+        private void deleteLeftovers(SQLiteDatabase db) {
             // Fields and projects of a new observation that was deleted before its rows were deleted with it. They
             // must not end up with an observation that has the same number as its ID on the server.
             String noOwner = " AND NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o.id = %1$s.observation_id"
@@ -640,9 +663,10 @@ public class ObservationProvider extends ContentProvider {
         }
         // Only possible for an observation from before FIRST_LOCAL_ID. What is still to be uploaded could be of either one.
         // Set it aside under a number that no observation has, so that it is neither sent to the wrong one nor deleted.
+        // A field with an ID was downloaded, so it belongs to the other one.
         ContentValues cv = new ContentValues();
         cv.put("observation_id", -Long.parseLong(id));
-        db.update(ProjectFieldValue.TABLE_NAME, cv, "observation_id = ? AND (_synced_at IS NULL OR _updated_at > _synced_at)", args);
+        db.update(ProjectFieldValue.TABLE_NAME, cv, "observation_id = ? AND id IS NULL AND (_synced_at IS NULL OR _updated_at > _synced_at)", args);
         db.update(ProjectObservation.TABLE_NAME, cv, "observation_id = ? AND is_new = 1", args);
     }
 

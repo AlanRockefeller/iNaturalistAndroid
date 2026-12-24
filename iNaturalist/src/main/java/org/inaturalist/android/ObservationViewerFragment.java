@@ -3055,11 +3055,12 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             // Loaded before what is shown now
             long loadOrder = intent.getLongExtra(INaturalistService.LOAD_ORDER, Long.MAX_VALUE);
             if (loadOrder < mLastLoadOrder) return;
-            mLastLoadOrder = loadOrder;
 
             mLoadingObservation = false;
 
             Observation observation = (Observation) intent.getSerializableExtra(INaturalistService.OBSERVATION_RESULT);
+            // A failed one shows nothing, so one that was started earlier may still be shown
+            if (observation != null) mLastLoadOrder = loadOrder;
 
             if (mObservation == null) {
                 reloadObservation(null, false);
