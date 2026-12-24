@@ -7,12 +7,16 @@ import org.json.JSONArray;
 import org.json.JSONException;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** Keeps the text of a comment or identification until the server has confirmed it, or the user signs out. */
 final class UnsentText {
     /** New comments that wait for a reply (key and text). Unlike an edit, a second one doesn't replace the first. */
     private static final List<String> sSending = new ArrayList<>();
+
+    /** Observation IDs, once for each comment whose reply the screen waits for */
+    private static final List<Integer> sToAnswer = new ArrayList<>();
 
     private UnsentText() {}
 
@@ -92,6 +96,7 @@ final class UnsentText {
         List<String> comments = comments(context, key);
         comments.add(text);
         sSending.add(key + "\n" + text);
+        sToAnswer.add(observationId);
         saveComments(context, key, comments);
         return key;
     }
@@ -110,6 +115,14 @@ final class UnsentText {
         if (!sent) return;
         List<String> comments = comments(context, key);
         if (comments.remove(text)) saveComments(context, key, comments);
+    }
+
+    static synchronized void commentAnswered(int observationId) {
+        sToAnswer.remove(Integer.valueOf(observationId));
+    }
+
+    static synchronized int commentsToAnswer(int observationId) {
+        return Collections.frequency(sToAnswer, observationId);
     }
 
     static synchronized void discardAll(Context context) {

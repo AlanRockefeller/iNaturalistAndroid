@@ -231,7 +231,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     @State public String mTaxonJson;
     private boolean mShowComments;
     @State public int mCommentCount;
-    private boolean mActivityLoadFailed = false;
+    @State public boolean mActivityLoadFailed = false;
     @State public String mTaxonImage;
     @State public String mTaxonIdName;
     @State public String mTaxonScientificName;
@@ -1883,7 +1883,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     }
 
     private void getCommentIdList() {
-        if (mCommentsIds == null) loadCommentIdList();
+        if (mCommentsIds != null) return;
+        mActivityLoadFailed = false;
+        loadCommentIdList();
     }
 
     private void loadCommentIdList() {
@@ -3039,8 +3041,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             Logger.tag(TAG).error("ObservationReceiver - OBSERVATION_RESULT");
             if (getActivity() == null) return;
 
-            // Requests can overlap: another reply may not have the new comment yet
-            if (intent.getBooleanExtra(INaturalistService.AFTER_COMMENT, false)) mCommentRefreshPending = false;
+            // Requests can overlap: this reply may not have all new comments yet
+            if (intent.getIntExtra(INaturalistService.COMMENTS_LEFT, 0) == 0) mCommentRefreshPending = false;
             if (!mCommentRefreshPending) BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
 
             mLoadingObservation = false;

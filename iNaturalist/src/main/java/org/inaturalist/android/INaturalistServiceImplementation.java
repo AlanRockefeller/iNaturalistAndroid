@@ -1392,15 +1392,8 @@ public class INaturalistServiceImplementation {
                 boolean getProjects = intent.getExtras().getBoolean(GET_PROJECTS);
                 JSONObject observationJson = getObservationJson(id, false, getProjects);
 
-                Intent reply = new Intent(ACTION_OBSERVATION_RESULT + id);
-                String jsonString = observationJson != null ? observationJson.toString() : null;
-                Observation observation = observationJson == null ? null : new Observation(new BetterJSONObject(jsonString));
-
                 // Local broadcasts stay in-process. Keep each response only until delivery.
-                reply.putExtra(OBSERVATION_RESULT, observation);
-                reply.putExtra(OBSERVATION_JSON_RESULT, jsonString);
-                LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
-
+                replyWithObservation(id, observationJson);
 
             } else if (action.equals(ACTION_JOIN_PROJECT)) {
                 int id = intent.getExtras().getInt(PROJECT_ID);
@@ -3189,6 +3182,10 @@ public class INaturalistServiceImplementation {
             String[] id = {String.valueOf(observation.id)};
             resolver.delete(ObservationPhoto.CONTENT_URI, "observation_id = ?", id);
             resolver.delete(ObservationSound.CONTENT_URI, "observation_id = ?", id);
+            // Those with this number may belong to a new observation, see ObservationProvider.isNew
+            try (Cursor c = resolver.query(Observation.CONTENT_URI, Observation.PROJECTION, "_id = ? AND id IS NULL", id, null)) {
+                if (c.getCount() > 0) return;
+            }
             resolver.delete(ProjectObservation.CONTENT_URI, "observation_id = ?", id);
             resolver.delete(ProjectFieldValue.CONTENT_URI, "observation_id = ?", id);
         }
@@ -3552,7 +3549,8 @@ public class INaturalistServiceImplementation {
         Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
         reply.putExtra(OBSERVATION_RESULT, json == null ? null : new Observation(new BetterJSONObject(json)));
         reply.putExtra(OBSERVATION_JSON_RESULT, json == null ? null : json.toString());
-        reply.putExtra(AFTER_COMMENT, afterComment);
+        if (afterComment) UnsentText.commentAnswered(observationId);
+        reply.putExtra(COMMENTS_LEFT, UnsentText.commentsToAnswer(observationId));
         LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
     }
 
@@ -6602,7 +6600,7 @@ public class INaturalistServiceImplementation {
                 }
 
 
-                saveDownloaded(observation, jsonObservation);
+                saveDownloaded(observation._id, jsonObservation);
                 existingIds.add(observation.id);
                 c.moveToNext();
             }
@@ -6801,16 +6799,28 @@ public class INaturalistServiceImplementation {
 
     /** Saves the values, unless the user saved an edit after the observation was read */
     private boolean updateIfUnchanged(Observation read, ContentValues cv) {
-        String where = read._updated_at == null ? "_updated_at IS NULL" : "_updated_at = " + read._updated_at.getTime();
+        return updateIfUnchanged(read, cv, null);
+    }
+
+    private static String isTime(String column, Timestamp time) {
+        return time == null ? column + " IS NULL" : column + " = " + time.getTime();
+    }
+
+    /** @param alsoWhere another condition, or null */
+    private boolean updateIfUnchanged(Observation read, ContentValues cv, String alsoWhere) {
+        String where = isTime("_updated_at", read._updated_at) + (alsoWhere == null ? "" : " AND " + alsoWhere);
         return mContext.getContentResolver().update(read.getUri(), cv, where, null) > 0;
     }
 
-    /** Saves an observation that is still waiting to be uploaded, together with what its edits are compared with */
-    private boolean savePending(Observation observation, ContentValues cv, JSONObject before) {
+    /**
+     * Saves an observation that is still waiting to be uploaded, together with what its edits are compared with
+     * @param version the server version that was read. Another download may have saved a newer one since, which doesn't count as an edit.
+     */
+    private boolean savePending(Observation observation, ContentValues cv, JSONObject before, String version) {
         cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
         synchronized (ObservationEdits.class) {
             ObservationEdits.saveNext(mContext, observation._id, before, observation.updated_at);
-            boolean saved = updateIfUnchanged(observation, cv);
+            boolean saved = updateIfUnchanged(observation, cv, version);
             ObservationEdits.finishNext(mContext, observation._id, saved);
             return saved;
         }
@@ -6820,20 +6830,23 @@ public class INaturalistServiceImplementation {
     private void keepEditMadeDuringUpload(int internalId, String uuid, JSONObject uploaded, Observation server) {
         Observation edited;
         while ((edited = readObservation(internalId)) != null) {
-            // The number of a deleted observation is used again for the next new one
             if ((uuid != null) && !uuid.equals(edited.uuid)) return;
             Logger.tag(TAG).info("Observation " + internalId + " was edited while it was being uploaded");
+            String version = isTime("updated_at", edited.updated_at);
             JSONObject before = edited.mergeKeepingEdits(uploaded, server);
             ContentValues cv = edited.getContentValues(true);
             cv.put(Observation._SYNCED_AT, edited._updated_at.getTime() - 1);
-            if (savePending(edited, cv, before)) return;
+            if (savePending(edited, cv, before, version)) return;
         }
     }
 
     /** Saves the server's copy of an observation that is already on this phone */
-    private void saveDownloaded(Observation saved, Observation server) {
-        while (saved != null) {
+    private void saveDownloaded(int internalId, Observation server) {
+        Observation saved;
+        // Read here, as another download may have saved something since the caller read it
+        while ((saved = readObservation(internalId)) != null) {
             ContentValues cv;
+            String version = isTime("updated_at", saved.updated_at);
             JSONObject before = null;
             boolean pending = saved.hasUnsyncedEdits();
             if (pending) {
@@ -6857,8 +6870,7 @@ public class INaturalistServiceImplementation {
             }
 
             Logger.tag(TAG).debug("saveDownloaded: Updating observation: " + saved.id + ":" + saved._id + "; pending: " + pending);
-            if (pending ? savePending(saved, cv, before) : updateIfUnchanged(saved, cv)) return;
-            saved = readObservation(saved._id);
+            if (pending ? savePending(saved, cv, before, version) : updateIfUnchanged(saved, cv, version)) return;
         }
     }
 

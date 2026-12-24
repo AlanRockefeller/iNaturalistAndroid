@@ -347,7 +347,7 @@ public class INaturalistService extends IntentService {
     public static final String NETWORK_SITE_ID = "network_site_id";
     public static final String COMMENT_BODY = "comment_body";
     public static final String UNSENT_KEY = "unsent_key";
-    public static final String AFTER_COMMENT = "after_comment";
+    public static final String COMMENTS_LEFT = "comments_left";
     public static final String IDENTIFICATION_BODY = "id_body";
     public static final String DISAGREEMENT = "disagreement";
     public static final String FROM_VISION = "from_vision";
