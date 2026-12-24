@@ -179,6 +179,7 @@ public class INaturalistServiceImplementation {
         if (action == null) return;
 
         mPassive = action.equals(ACTION_PASSIVE_SYNC);
+        mTaxonRequest = intent.getLongExtra(TAXON_REQUEST, 0);
 
         Logger.tag(TAG).debug("Service: " + action);
 
@@ -2759,9 +2760,10 @@ public class INaturalistServiceImplementation {
 
     private boolean postProjectObservations() throws AuthenticationException, CancelSyncException, SyncFailedException {
         // First, delete any project-observations that were deleted by the user
+        // Not those that were set aside, see ObservationProvider
         Cursor c = mContext.getContentResolver().query(ProjectObservation.CONTENT_URI,
                 ProjectObservation.PROJECTION,
-                "is_deleted = 1",
+                "is_deleted = 1 AND observation_id > 0",
                 null,
                 ProjectObservation.DEFAULT_SORT_ORDER);
 
@@ -2799,13 +2801,12 @@ public class INaturalistServiceImplementation {
         c.close();
 
         // Now it's safe to delete all of the project-observations locally
-        mContext.getContentResolver().delete(ProjectObservation.CONTENT_URI, "is_deleted = 1", null);
+        mContext.getContentResolver().delete(ProjectObservation.CONTENT_URI, "is_deleted = 1 AND observation_id > 0", null);
 
 
         // Next, add new project observations
         c = mContext.getContentResolver().query(ProjectObservation.CONTENT_URI,
                 ProjectObservation.PROJECTION,
-                // Not those that were set aside, see ObservationProvider
                 "is_new = 1 AND observation_id > 0",
                 null,
                 ProjectObservation.DEFAULT_SORT_ORDER);
@@ -3549,6 +3550,13 @@ public class INaturalistServiceImplementation {
         return sLoads.get();
     }
 
+    /** For recognizing the reply to an identification */
+    static long newTaxonRequest() {
+        return sLoads.incrementAndGet();
+    }
+
+    private long mTaxonRequest = 0;
+
     /** Of this request. Without a number the screen doesn't ignore the reply. */
     private long mLoadOrder = Long.MAX_VALUE;
 
@@ -3564,6 +3572,7 @@ public class INaturalistServiceImplementation {
         reply.putExtra(OBSERVATION_JSON_RESULT, json == null ? null : json.toString());
         if (afterComment) UnsentText.commentAnswered(observationId);
         reply.putExtra(LOAD_ORDER, order);
+        reply.putExtra(TAXON_REQUEST, mTaxonRequest);
         reply.putExtra(COMMENTS_LEFT, UnsentText.commentsToAnswer(observationId));
         LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
     }
