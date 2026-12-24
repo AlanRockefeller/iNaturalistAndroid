@@ -8,12 +8,18 @@ import org.json.JSONException;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /** Keeps the text of a comment or identification until the server has confirmed it, or the user signs out. */
 final class UnsentText {
     /** New comments that wait for a reply (key and text). Unlike an edit, a second one doesn't replace the first. */
     private static final List<String> sSending = new ArrayList<>();
+
+    /** Token of the last edit that was sent, for each key */
+    private static final Map<String, String> sEdits = new HashMap<>();
 
     /** Observation IDs, once for each comment whose reply the screen waits for */
     private static final List<Integer> sToAnswer = new ArrayList<>();
@@ -30,15 +36,15 @@ final class UnsentText {
 
     /** Another account must not see it. Not every change of account signs out first. */
     private static String key(Context context, String about) {
-        return key(((INaturalistApp) context.getApplicationContext()).currentUserLogin(), about);
+        return ((INaturalistApp) context.getApplicationContext()).currentUserLogin() + "_" + about;
     }
 
-    private static String key(String login, String about) {
-        return login + "_" + about;
-    }
-
-    static synchronized void keep(Context context, String about, String text) {
-        prefs(context).edit().putString(key(context, about), text).apply();
+    /** @return token for sent */
+    static synchronized String keep(Context context, String about, String text) {
+        String key = key(context, about), token = key + "\n" + UUID.randomUUID();
+        prefs(context).edit().putString(key, text).apply();
+        sEdits.put(key, token);
+        return token;
     }
 
     static String get(Context context, String about) {
@@ -49,10 +55,13 @@ final class UnsentText {
         prefs(context).edit().remove(key(context, about)).apply();
     }
 
-    /** Leaves text alone that was written after the confirmed one was sent */
-    static synchronized void sent(Context context, String login, String about, String text) {
-        String key = key(login, about);
-        if (text != null && text.equals(prefs(context).getString(key, null))) prefs(context).edit().remove(key).apply();
+    /** Leaves text alone that was sent after the confirmed one */
+    static synchronized void sent(Context context, String token) {
+        if (token == null) return;
+        String key = token.substring(0, token.lastIndexOf('\n'));
+        if (!token.equals(sEdits.get(key))) return;
+        sEdits.remove(key);
+        prefs(context).edit().remove(key).apply();
     }
 
     private static List<String> comments(Context context, String key) {
@@ -128,5 +137,6 @@ final class UnsentText {
     static synchronized void discardAll(Context context) {
         prefs(context).edit().clear().commit();
         sSending.clear();
+        sEdits.clear();
     }
 }

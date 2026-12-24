@@ -303,7 +303,7 @@ public class INaturalistServiceImplementation {
                 int identificationId = intent.getIntExtra(IDENTIFICATION_ID, 0);
                 String body = intent.getStringExtra(IDENTIFICATION_BODY);
                 if (updateIdentification(observationId, identificationId, taxonId, body)) {
-                    UnsentText.sent(mApp, mLogin, UnsentText.editedIdentification(identificationId), body);
+                    UnsentText.sent(mApp, intent.getStringExtra(UNSENT_KEY));
                 } else {
                     showToast(R.string.edit_unconfirmed);
                 }
@@ -996,7 +996,7 @@ public class INaturalistServiceImplementation {
                 int commentId = intent.getIntExtra(COMMENT_ID, 0);
                 String body = intent.getStringExtra(COMMENT_BODY);
                 if (updateComment(commentId, observationId, body)) {
-                    UnsentText.sent(mApp, mLogin, UnsentText.editedComment(commentId), body);
+                    UnsentText.sent(mApp, intent.getStringExtra(UNSENT_KEY));
                 } else {
                     showToast(R.string.edit_unconfirmed);
                 }
@@ -1870,7 +1870,11 @@ public class INaturalistServiceImplementation {
                 // This is the server's ID, unless the observation is still new. If both exist, it could be the
                 // new one's value, so it must not be sent to the other.
                 String[] fieldObsId = {String.valueOf(c.getInt(c.getColumnIndexOrThrow(ProjectFieldValue.OBSERVATION_ID)))};
-                for (String owner : new String[]{"id IS NULL AND _id = ?", "id = ?"}) {
+                // Earlier versions left fields of discarded observations behind. Those refer to a local number from
+                // before FIRST_LOCAL_ID, so a server ID in that range doesn't tell enough.
+                String isPublished = "id = ? AND id > (SELECT IFNULL(MAX(_id), 0) FROM " + Observation.TABLE_NAME
+                        + " WHERE _id < " + ObservationProvider.FIRST_LOCAL_ID + ")";
+                for (String owner : new String[]{"id IS NULL AND _id = ?", isPublished}) {
                     try (Cursor obsc = mContext.getContentResolver().query(Observation.CONTENT_URI, Observation.PROJECTION,
                             owner, fieldObsId, Observation.DEFAULT_SORT_ORDER)) {
                         if (!obsc.moveToFirst()) continue;
@@ -6815,12 +6819,8 @@ public class INaturalistServiceImplementation {
     /** Saves an observation that is still waiting to be uploaded, together with what its edits are compared with */
     private boolean savePending(Observation observation, ContentValues cv, JSONObject before, String version) {
         cv.put(ObservationProvider.DO_NOT_CHANGE_UPDATE_TIME, true);
-        synchronized (ObservationEdits.class) {
-            ObservationEdits.saveNext(mContext, observation._id, before, observation.updated_at);
-            boolean saved = updateIfUnchanged(observation, cv, version);
-            ObservationEdits.finishNext(mContext, observation._id, saved);
-            return saved;
-        }
+        cv.put(ObservationProvider.BEFORE_EDIT, before.toString());
+        return updateIfUnchanged(observation, cv, version);
     }
 
     /**
@@ -6846,7 +6846,7 @@ public class INaturalistServiceImplementation {
             }
             Logger.tag(TAG).info("Observation " + internalId + " was edited while it was being uploaded");
             JSONObject downloaded = Objects.equals(edited.updated_at, uploadedVersion) ? null
-                    : ObservationEdits.load(mContext, internalId, edited.updated_at);
+                    : ObservationEdits.load(mContext, internalId);
             JSONObject before = edited.mergeKeepingEdits(downloaded == null ? uploaded
                     : ObservationEdits.withDownloaded(uploaded, downloaded, ObservationEdits.fields(edited)), server);
             ContentValues cv = edited.getContentValues(true);
@@ -6871,7 +6871,7 @@ public class INaturalistServiceImplementation {
             if (pending) {
                 // An outdated reply
                 if (isOlder(server, saved)) return;
-                before = saved.mergeKeepingEdits(ObservationEdits.load(mContext, saved._id, saved.updated_at), server);
+                before = saved.mergeKeepingEdits(ObservationEdits.load(mContext, saved._id), server);
                 cv = saved.getContentValues(true);
             } else {
                 // Only update the DB if needed

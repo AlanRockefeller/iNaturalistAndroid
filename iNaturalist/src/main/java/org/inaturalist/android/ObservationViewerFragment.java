@@ -1457,7 +1457,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                                 serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                                 serviceIntent.putExtra(INaturalistService.IDENTIFICATION_BODY, body);
                                 serviceIntent.putExtra(INaturalistService.TAXON_ID, id.getInt("taxon_id"));
-                                UnsentText.keep(mApp, unsentKey, body);
+                                serviceIntent.putExtra(INaturalistService.UNSENT_KEY, UnsentText.keep(mApp, unsentKey, body));
                                 INaturalistService.callService(getActivity(), serviceIntent);
                             }
                         },
@@ -1533,7 +1533,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                                 serviceIntent.putExtra(INaturalistService.COMMENT_ID, comment.getInt("id"));
                                 serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                                 serviceIntent.putExtra(INaturalistService.COMMENT_BODY, commentBody);
-                                UnsentText.keep(mApp, unsentKey, commentBody);
+                                serviceIntent.putExtra(INaturalistService.UNSENT_KEY, UnsentText.keep(mApp, unsentKey, commentBody));
                                 INaturalistService.callService(getActivity(), serviceIntent);
                             }
                         },

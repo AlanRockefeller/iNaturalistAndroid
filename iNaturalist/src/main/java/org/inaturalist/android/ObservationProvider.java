@@ -1,9 +1,6 @@
 package org.inaturalist.android;
 
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
 
 import org.apache.commons.lang3.StringUtils;
 import org.tinylog.Logger;
@@ -20,6 +17,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.database.sqlite.SQLiteQueryBuilder;
 import android.net.Uri;
+import android.os.Bundle;
 import android.provider.BaseColumns;
 import android.provider.MediaStore;
 import androidx.core.content.ContextCompat;
@@ -32,6 +30,10 @@ public class ObservationProvider extends ContentProvider {
     private static final SQLiteCursorFactory sFactory;
     public static final UriMatcher URI_MATCHER;
     public static final String DO_NOT_CHANGE_UPDATE_TIME = "do_not_change_update_time";
+    /** Saved together with an observation, see ObservationEdits */
+    static final String BEFORE_EDIT = "before_edit", GET_BEFORE_EDIT = "get_before_edit";
+    /** Numbers of new rows start here, far above the IDs on the server */
+    static final int FIRST_LOCAL_ID = 2000000001;
 
     static {
         sFactory = new SQLiteCursorFactory(true);
@@ -80,20 +82,14 @@ public class ObservationProvider extends ContentProvider {
         public void onOpen(SQLiteDatabase db) {
             super.onOpen(db);
             if (db.isReadOnly()) return;
+            ObservationEdits.createTable(db);
 
             // Fields and projects of a new observation that was deleted before its rows were deleted with it. They
             // must not end up with an observation that has the same number as its ID on the server.
             String noOwner = " AND NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " o WHERE o.id = %1$s.observation_id"
                     + " OR (o.id IS NULL AND o._id = %1$s.observation_id))";
-            db.delete(ProjectFieldValue.TABLE_NAME, "(_synced_at IS NULL OR _updated_at > _synced_at)" + String.format(noOwner, ProjectFieldValue.TABLE_NAME), null);
-            db.delete(ProjectObservation.TABLE_NAME, "is_new = 1" + String.format(noOwner, ProjectObservation.TABLE_NAME), null);
-
-            // The app may have been stopped between deleting an observation and its copy
-            Set<String> ids = new HashSet<>();
-            try (Cursor c = db.query(Observation.TABLE_NAME, new String[]{Observation._ID}, null, null, null, null, null)) {
-                while (c.moveToNext()) ids.add(c.getString(0));
-            }
-            ObservationEdits.clearExcept(mContext, ids);
+            db.delete(ProjectFieldValue.TABLE_NAME, "observation_id > 0 AND (_synced_at IS NULL OR _updated_at > _synced_at)" + String.format(noOwner, ProjectFieldValue.TABLE_NAME), null);
+            db.delete(ProjectObservation.TABLE_NAME, "observation_id > 0 AND is_new = 1" + String.format(noOwner, ProjectObservation.TABLE_NAME), null);
         }
 
         @Override
@@ -441,7 +437,7 @@ public class ObservationProvider extends ContentProvider {
      * The highest local number of an observation since the app was started. Numbers start far above the IDs on the server,
      * because fields and projects of a new observation refer to its local number, in the same column as to an ID.
      */
-    private static long sLastObservationId = 2000000000;
+    private static long sLastObservationId = FIRST_LOCAL_ID - 1;
 
     private static void rememberLastObservationId(SQLiteDatabase db) {
         try (Cursor c = db.rawQuery("SELECT MAX(_id) FROM " + Observation.TABLE_NAME, null)) {
@@ -459,11 +455,16 @@ public class ObservationProvider extends ContentProvider {
                 rememberLastObservationId(db);
                 values.put(Observation._ID, sLastObservationId + 1);
             }
-            long rowId = db.insertOrThrow(Observation.TABLE_NAME, BaseColumns._ID, values);
-            // Left from before the app was started
-            ObservationEdits.clear(getContext(), String.valueOf(rowId));
-            return rowId;
+            return db.insertOrThrow(Observation.TABLE_NAME, BaseColumns._ID, values);
         }
+    }
+
+    @Override
+    public Bundle call(String method, String arg, Bundle extras) {
+        if (!GET_BEFORE_EDIT.equals(method)) return super.call(method, arg, extras);
+        Bundle result = new Bundle();
+        result.putString(BEFORE_EDIT, ObservationEdits.load(mOpenHelper.getWritableDatabase(), arg));
+        return result;
     }
 
     @Override
@@ -480,15 +481,14 @@ public class ObservationProvider extends ContentProvider {
             // TODO delete associated observation photos
             synchronized (ObservationEdits.class) {
                 rememberLastObservationId(db);
-                List<String> ids = new ArrayList<>();
-                if (where != null) {
-                    try (Cursor c = db.query(Observation.TABLE_NAME, new String[]{Observation._ID}, where, whereArgs, null, null, null)) {
-                        while (c.moveToNext()) ids.add(c.getString(0));
-                    }
+                db.beginTransaction();
+                try {
+                    count = db.delete(Observation.TABLE_NAME, where, whereArgs);
+                    ObservationEdits.clearDeleted(db);
+                    db.setTransactionSuccessful();
+                } finally {
+                    db.endTransaction();
                 }
-                count = db.delete(Observation.TABLE_NAME, where, whereArgs);
-                if (where == null) ObservationEdits.clearAll(getContext());
-                for (String deleted : ids) ObservationEdits.clear(getContext(), deleted);
             }
             contentUri = Observation.CONTENT_URI;
             break;
@@ -503,12 +503,12 @@ public class ObservationProvider extends ContentProvider {
                     boolean wasNew = isNew(db, id);
                     count = db.delete(Observation.TABLE_NAME, Observation._ID + "=" + id
                             + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+                    if (count > 0) ObservationEdits.clear(db, id);
                     if (count > 0 && wasNew) deleteFieldsOfNew(db, id);
                     db.setTransactionSuccessful();
                 } finally {
                     db.endTransaction();
                 }
-                if (count > 0) ObservationEdits.clear(getContext(), id);
             }
             if (count > 0) {
                 delete(ObservationPhoto.CONTENT_URI, ObservationPhoto._OBSERVATION_ID + "=" + id, null);
@@ -615,7 +615,7 @@ public class ObservationProvider extends ContentProvider {
         try (Cursor c = db.query(Observation.TABLE_NAME, Observation.PROJECTION, Observation._ID + "=" + id, null, null, null, null)) {
             if (!c.moveToFirst()) return;
             Observation saved = new Observation(c);
-            if (!saved.hasUnsyncedEdits()) ObservationEdits.save(getContext(), saved._id, ObservationEdits.fields(saved));
+            if (!saved.hasUnsyncedEdits()) ObservationEdits.save(db, id, ObservationEdits.fields(saved).toString());
         }
     }
 
@@ -628,11 +628,22 @@ public class ObservationProvider extends ContentProvider {
 
     /** So that they can't end up with another observation that gets this number, or has it as its ID on the server */
     private static void deleteFieldsOfNew(SQLiteDatabase db, String id) {
-        // An observation from before local numbers started above the IDs on the server can share its number with one of
-        // those. Then only what is still to be uploaded is deleted, as it must not be sent to the other one.
-        String where = "observation_id = ? AND (%s OR NOT EXISTS (SELECT 1 FROM " + Observation.TABLE_NAME + " WHERE id = ?))";
-        db.delete(ProjectFieldValue.TABLE_NAME, String.format(where, "_synced_at IS NULL OR _updated_at > _synced_at"), new String[]{id, id});
-        db.delete(ProjectObservation.TABLE_NAME, String.format(where, "is_new = 1"), new String[]{id, id});
+        String[] args = {id};
+        boolean shared;
+        try (Cursor c = db.query(Observation.TABLE_NAME, new String[]{Observation._ID}, "id = ?", args, null, null, null)) {
+            shared = c.moveToFirst();
+        }
+        if (!shared) {
+            db.delete(ProjectFieldValue.TABLE_NAME, "observation_id = ?", args);
+            db.delete(ProjectObservation.TABLE_NAME, "observation_id = ?", args);
+            return;
+        }
+        // Only possible for an observation from before FIRST_LOCAL_ID. What is still to be uploaded could be of either one.
+        // Set it aside under a number that no observation has, so that it is neither sent to the wrong one nor deleted.
+        ContentValues cv = new ContentValues();
+        cv.put("observation_id", -Long.parseLong(id));
+        db.update(ProjectFieldValue.TABLE_NAME, cv, "observation_id = ? AND (_synced_at IS NULL OR _updated_at > _synced_at)", args);
+        db.update(ProjectObservation.TABLE_NAME, cv, "observation_id = ? AND is_new = 1", args);
     }
 
     @Override
@@ -646,6 +657,8 @@ public class ObservationProvider extends ContentProvider {
 
         boolean isEdit = false;
         boolean isSynced = false;
+        String beforeEdit = values.getAsString(BEFORE_EDIT);
+        values.remove(BEFORE_EDIT);
 
         if (values.containsKey(DO_NOT_CHANGE_UPDATE_TIME) && values.getAsBoolean(DO_NOT_CHANGE_UPDATE_TIME)) {
             // Do not update the _UPDATED_AT / _SYNCED_AT fields
@@ -685,6 +698,13 @@ public class ObservationProvider extends ContentProvider {
                     }
                     count = db.update(Observation.TABLE_NAME, values, Observation._ID + "=" + id
                             + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+                    if (count > 0 && isSynced) {
+                        ObservationEdits.clear(db, id);
+                    } else if (count > 0 && beforeEdit != null) {
+                        ObservationEdits.save(db, id, beforeEdit);
+                    } else if (count > 0 && !isEdit) {
+                        ObservationEdits.takeServerValues(db, id, values);
+                    }
                     Logger.tag(TAG).debug("Update " + Observation.TABLE_NAME + "; " + count + ": " + values.toString());
 
                     if (count > 0 && values.containsKey(Observation.ID)) {
@@ -717,14 +737,6 @@ public class ObservationProvider extends ContentProvider {
                     db.setTransactionSuccessful();
                 } finally {
                     db.endTransaction();
-                }
-
-                // Only once the observation is saved. If the app is stopped in between, a copy that was not cleared is
-                // replaced at the next edit, and a server value that was not copied is kept as if it was chosen here.
-                if (count > 0 && isSynced) {
-                    ObservationEdits.clear(getContext(), id);
-                } else if (count > 0 && !isEdit && !values.containsKey(Observation.DESCRIPTION)) {
-                    ObservationEdits.takeServerValues(getContext(), Integer.parseInt(id), values);
                 }
             }
 

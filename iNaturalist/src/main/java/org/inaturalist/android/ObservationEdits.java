@@ -2,15 +2,15 @@ package org.inaturalist.android;
 
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.os.Bundle;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.sql.Timestamp;
-import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.Set;
 
 /**
  * Remembers how an observation looked before it was edited here, until the edit is uploaded. By comparing with that,
@@ -22,13 +22,9 @@ final class ObservationEdits {
     static final String[] TIME = {Observation.OBSERVED_ON, Observation.OBSERVED_ON_STRING, Observation.TIME_OBSERVED_AT, Observation.TIME_ZONE};
     static final String[] TAXON = {Observation.TAXON_ID, Observation.SPECIES_GUESS};
 
-    private static final String NEXT = "next", NEXT_VERSION = "next_version";
+    private static final String TABLE_NAME = "observation_edits";
 
     private ObservationEdits() {}
-
-    private static SharedPreferences prefs(Context context) {
-        return context.getSharedPreferences("observations_before_edit", Context.MODE_PRIVATE);
-    }
 
     /** Everything the user can edit. Values that mean the same are stored the same way. */
     static JSONObject fields(Observation o) {
@@ -90,87 +86,60 @@ final class ObservationEdits {
         }
     }
 
-    static void save(Context context, int id, JSONObject fields) {
-        // Before the edit itself is saved, so that they can't get out of step
-        prefs(context).edit().putString(String.valueOf(id), fields.toString()).commit();
+    /* Stored in the database, so that an observation and its copy are saved together or not at all */
+
+    static void createTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_NAME + " (_id INTEGER PRIMARY KEY, fields TEXT)");
     }
 
-    private static JSONObject read(Context context, int id) {
+    static void save(SQLiteDatabase db, String id, String fields) {
+        ContentValues cv = new ContentValues();
+        cv.put("_id", id);
+        cv.put("fields", fields);
+        db.insertWithOnConflict(TABLE_NAME, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    static String load(SQLiteDatabase db, String id) {
+        try (Cursor c = db.query(TABLE_NAME, new String[]{"fields"}, "_id = ?", new String[]{id}, null, null, null)) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    /** @return null for an edit made before the app kept track of this */
+    static JSONObject load(Context context, int id) {
+        Bundle result = context.getContentResolver().call(Observation.CONTENT_URI, ObservationProvider.GET_BEFORE_EDIT, String.valueOf(id), null);
+        String fields = result == null ? null : result.getString(ObservationProvider.BEFORE_EDIT);
         try {
-            return new JSONObject(prefs(context).getString(String.valueOf(id), "{}"));
+            return fields == null ? null : new JSONObject(fields);
         } catch (JSONException e) {
-            return new JSONObject();
+            return null;
         }
     }
 
-    /**
-     * The observation is about to be saved with the values from this server version. As that is another file, the app can
-     * be stopped in between: then the version of the saved observation tells which of the two is right.
-     */
-    static void saveNext(Context context, int id, JSONObject fields, Timestamp version) {
-        JSONObject saved = read(context, id);
-        try {
-            saved.put(NEXT, fields);
-            saved.put(NEXT_VERSION, version == null ? 0 : version.getTime());
-        } catch (JSONException e) {
-            throw new IllegalStateException(e);
-        }
-        save(context, id, saved);
+    static void clear(SQLiteDatabase db, String id) {
+        db.delete(TABLE_NAME, "_id = ?", new String[]{id});
     }
 
-    static void finishNext(Context context, int id, boolean observationSaved) {
-        JSONObject saved = read(context, id);
-        JSONObject next = saved.optJSONObject(NEXT);
-        saved.remove(NEXT);
-        saved.remove(NEXT_VERSION);
-        if (observationSaved && next != null) saved = next;
-        if (saved.length() == 0) clear(context, String.valueOf(id)); else save(context, id, saved);
-    }
-
-    /**
-     * @param version when the saved observation was last changed on the server
-     * @return null for an edit made before the app kept track of this
-     */
-    static JSONObject load(Context context, int id, Timestamp version) {
-        JSONObject saved = read(context, id);
-        JSONObject next = saved.optJSONObject(NEXT);
-        if (next != null && version != null && saved.optLong(NEXT_VERSION) == version.getTime()) return next;
-        return saved.has(Observation.DESCRIPTION) ? saved : null;
-    }
-
-    static void clear(Context context, String id) {
-        if (prefs(context).contains(id)) prefs(context).edit().remove(id).commit();
-    }
-
-    static void clearExcept(Context context, Set<String> ids) {
-        for (String id : new ArrayList<>(prefs(context).getAll().keySet())) {
-            if (!ids.contains(id)) clear(context, id);
-        }
-    }
-
-    static void clearAll(Context context) {
-        prefs(context).edit().clear().commit();
+    static void clearDeleted(SQLiteDatabase db) {
+        db.delete(TABLE_NAME, "_id NOT IN (SELECT _id FROM " + Observation.TABLE_NAME + ")", null);
     }
 
     /** A species or license that came from the server was saved in a row that is waiting to upload. It is not an edit. */
-    static void takeServerValues(Context context, int id, ContentValues values) {
+    static void takeServerValues(SQLiteDatabase db, String id, ContentValues values) {
         boolean taxon = values.containsKey(Observation.TAXON_ID), license = values.containsKey(Observation.LICENSE);
         if (!taxon && !license) return;
-        JSONObject saved = read(context, id);
-        if (saved.length() == 0) return;
+        String saved = load(db, id);
+        if (saved == null) return;
         try {
-            // Either one may be used after an interrupted save
-            for (JSONObject fields : new JSONObject[]{saved, saved.optJSONObject(NEXT)}) {
-                if (fields == null || !fields.has(Observation.DESCRIPTION)) continue;
-                if (taxon) {
-                    fields.put(Observation.TAXON_ID, text(values.get(Observation.TAXON_ID)));
-                    fields.put(Observation.SPECIES_GUESS, text(values.get(Observation.SPECIES_GUESS)));
-                }
-                if (license) fields.put(Observation.LICENSE, text(values.get(Observation.LICENSE)));
+            JSONObject fields = new JSONObject(saved);
+            if (taxon) {
+                fields.put(Observation.TAXON_ID, text(values.get(Observation.TAXON_ID)));
+                fields.put(Observation.SPECIES_GUESS, text(values.get(Observation.SPECIES_GUESS)));
             }
+            if (license) fields.put(Observation.LICENSE, text(values.get(Observation.LICENSE)));
+            save(db, id, fields.toString());
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
-        save(context, id, saved);
     }
 }
