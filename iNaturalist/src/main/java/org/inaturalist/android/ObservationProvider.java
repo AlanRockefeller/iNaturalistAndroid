@@ -434,11 +434,14 @@ public class ObservationProvider extends ContentProvider {
         case Observation.OBSERVATION_ID_URI_CODE:
             id = uri.getPathSegments().get(1);
             contentUri = Observation.CONTENT_URI;
-            boolean wasNew = isNew(db, id);
-            count = db.delete(Observation.TABLE_NAME, Observation._ID + "=" + id
-                    + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
-            if (count > 0) ObservationEdits.clear(getContext(), id);
-            if (count > 0 && wasNew) deleteFieldsOfNew(db, id);
+            // Not while an upload is giving it its first ID
+            synchronized (ObservationEdits.class) {
+                boolean wasNew = isNew(db, id);
+                count = db.delete(Observation.TABLE_NAME, Observation._ID + "=" + id
+                        + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+                if (count > 0) ObservationEdits.clear(getContext(), id);
+                if (count > 0 && wasNew) deleteFieldsOfNew(db, id);
+            }
             delete(ObservationPhoto.CONTENT_URI, ObservationPhoto._OBSERVATION_ID + "=" + id, null);
             delete(ObservationSound.CONTENT_URI, ObservationSound._OBSERVATION_ID + "=" + id, null);
             break;
@@ -598,52 +601,58 @@ public class ObservationProvider extends ContentProvider {
         case Observation.OBSERVATION_ID_URI_CODE:
             id = uri.getPathSegments().get(1);
             contentUri = Observation.CONTENT_URI;
-            boolean wasNew;
+            // The first ID and the rows that refer to it are saved together, or not at all
             synchronized (ObservationEdits.class) {
-                wasNew = values.get(Observation.ID) != null && isNew(db, id);
-                if (isEdit) {
-                    rememberBeforeEdit(db, id);
-                    // The editor may have been opened before the upload that gave the observation its ID
-                    if (values.containsKey(Observation.ID) && values.get(Observation.ID) == null) values.remove(Observation.ID);
+                db.beginTransaction();
+                try {
+                    boolean wasNew = values.get(Observation.ID) != null && isNew(db, id);
+                    if (isEdit) {
+                        rememberBeforeEdit(db, id);
+                        // The editor may have been opened before the upload that gave the observation its ID
+                        if (values.containsKey(Observation.ID) && values.get(Observation.ID) == null) values.remove(Observation.ID);
+                    }
+                    count = db.update(Observation.TABLE_NAME, values, Observation._ID + "=" + id
+                            + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+                    if (count > 0 && isSynced) {
+                        ObservationEdits.clear(getContext(), id);
+                    } else if (count > 0 && !isEdit && values.containsKey(Observation.TAXON_ID) && !values.containsKey(Observation.DESCRIPTION)) {
+                        ObservationEdits.takeServerTaxon(getContext(), Integer.parseInt(id), values);
+                    }
+                    Logger.tag(TAG).debug("Update " + Observation.TABLE_NAME + "; " + count + ": " + values.toString());
+
+                    if (count > 0 && values.containsKey(Observation.ID)) {
+                        // update foreign key in observation_photos
+                        ContentValues cv = new ContentValues();
+                        cv.put(ObservationPhoto.OBSERVATION_ID, values.getAsInteger(Observation.ID));
+                        int count2 = db.update(ObservationPhoto.TABLE_NAME, cv, ObservationPhoto._OBSERVATION_ID + "=" + id, null);
+                        Logger.tag(TAG).debug("Update " + ObservationPhoto.TABLE_NAME + "; " + cv.toString() + ", for _observation_id=" + id + " ==> " + count2);
+
+                        // update foreign key in observation_sounds
+                        cv = new ContentValues();
+                        cv.put(ObservationSound.OBSERVATION_ID, values.getAsInteger(Observation.ID));
+                        count2 = db.update(ObservationSound.TABLE_NAME, cv, ObservationSound._OBSERVATION_ID + "=" + id, null);
+                        Logger.tag(TAG).debug("Update " + ObservationSound.TABLE_NAME + "; " + cv.toString() + ", for _observation_id=" + id + " ==> " + count2);
+                    }
+
+
+                    // update foreign key in project_observations / project_field_values. Once the observation has its ID, rows
+                    // with this number would belong to another one.
+                    if ((count > 0) && wasNew) {
+                        ContentValues cv = new ContentValues();
+                        cv.put(ProjectObservation.OBSERVATION_ID, values.getAsInteger(Observation.ID));
+                        Logger.tag(TAG).debug("Update project observation from " + id + " to " + values.getAsInteger(Observation.ID));
+                        db.update(ProjectObservation.TABLE_NAME, cv, ProjectObservation.OBSERVATION_ID + "=" + id, null);
+
+                        cv = new ContentValues();
+                        cv.put(ProjectFieldValue.OBSERVATION_ID, values.getAsInteger(Observation.ID));
+                        db.update(ProjectFieldValue.TABLE_NAME, cv, ProjectFieldValue.OBSERVATION_ID + "=" + id, null);
+                    }
+                    db.setTransactionSuccessful();
+                } finally {
+                    db.endTransaction();
                 }
-                count = db.update(Observation.TABLE_NAME, values, Observation._ID + "=" + id
-                        + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
-                if (count > 0 && isSynced) {
-                    ObservationEdits.clear(getContext(), id);
-                } else if (count > 0 && !isEdit && values.containsKey(Observation.TAXON_ID) && !values.containsKey(Observation.DESCRIPTION)) {
-                    ObservationEdits.takeServerTaxon(getContext(), Integer.parseInt(id), values);
-                }
-            }
-            Logger.tag(TAG).debug("Update " + Observation.TABLE_NAME + "; " + count + ": " + values.toString());
-
-            if (count > 0 && values.containsKey(Observation.ID)) {
-                // update foreign key in observation_photos
-                ContentValues cv = new ContentValues();
-                cv.put(ObservationPhoto.OBSERVATION_ID, values.getAsInteger(Observation.ID));
-                int count2 = db.update(ObservationPhoto.TABLE_NAME, cv, ObservationPhoto._OBSERVATION_ID + "=" + id, null);
-                Logger.tag(TAG).debug("Update " + ObservationPhoto.TABLE_NAME + "; " + cv.toString() + ", for _observation_id=" + id + " ==> " + count2);
-
-                // update foreign key in observation_sounds
-                cv = new ContentValues();
-                cv.put(ObservationSound.OBSERVATION_ID, values.getAsInteger(Observation.ID));
-                count2 = db.update(ObservationSound.TABLE_NAME, cv, ObservationSound._OBSERVATION_ID + "=" + id, null);
-                Logger.tag(TAG).debug("Update " + ObservationSound.TABLE_NAME + "; " + cv.toString() + ", for _observation_id=" + id + " ==> " + count2);
             }
 
-
-            // update foreign key in project_observations / project_field_values. Once the observation has its ID, rows
-            // with this number would belong to another one.
-            if ((count > 0) && wasNew) {
-                ContentValues cv = new ContentValues();
-                cv.put(ProjectObservation.OBSERVATION_ID, values.getAsInteger(Observation.ID));
-                Logger.tag(TAG).debug("Update project observation from " + id + " to " + values.getAsInteger(Observation.ID));
-                db.update(ProjectObservation.TABLE_NAME, cv, ProjectObservation.OBSERVATION_ID + "=" + id, null);
-                
-                cv = new ContentValues();
-                cv.put(ProjectFieldValue.OBSERVATION_ID, values.getAsInteger(Observation.ID));
-                db.update(ProjectFieldValue.TABLE_NAME, cv, ProjectFieldValue.OBSERVATION_ID + "=" + id, null);
-            }
-            
             break;
         case ObservationPhoto.OBSERVATION_PHOTOS_URI_CODE:
             count = db.update(ObservationPhoto.TABLE_NAME, values, where, whereArgs);

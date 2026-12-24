@@ -34,7 +34,8 @@ final class UnsentText {
 
     /** Leaves text alone that was written after the confirmed one was sent */
     static synchronized void sent(Context context, String about, String text) {
-        if (text != null && text.equals(get(context, about))) discard(context, about);
+        String key = key(context, about);
+        if (text != null && text.equals(prefs(context).getString(key, null))) prefs(context).edit().remove(key).apply();
     }
 
     static synchronized void discardAll(Context context) {
