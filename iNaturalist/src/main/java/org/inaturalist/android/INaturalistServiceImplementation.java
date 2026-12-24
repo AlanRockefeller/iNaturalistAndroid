@@ -975,7 +975,7 @@ public class INaturalistServiceImplementation {
                 try {
                     added = addComment(observationId, body);
                 } finally {
-                    UnsentText.commentDone(mApp, mLogin, observationId, body, added);
+                    UnsentText.commentDone(mApp, intent.getStringExtra(UNSENT_KEY), body, added);
                 }
                 if (!added) showToast(R.string.comment_unconfirmed);
 
@@ -988,7 +988,7 @@ public class INaturalistServiceImplementation {
                 }
 
                 // Reload the observation at the end (need to refresh comment/ID list)
-                replyWithObservation(observationId, getObservationJson(observationId, false, false));
+                replyWithObservation(observationId, getObservationJson(observationId, false, false), true);
 
             } else if (action.equals(ACTION_UPDATE_COMMENT)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
@@ -1491,7 +1491,7 @@ public class INaturalistServiceImplementation {
             syncFailed = true;
             if (REPLIES_WITH_OBSERVATION.contains(action)) {
                 // The screen is waiting for a reply
-                replyWithObservation(intent.getIntExtra(OBSERVATION_ID, 0), null);
+                replyWithObservation(intent.getIntExtra(OBSERVATION_ID, 0), null, ACTION_ADD_COMMENT.equals(action));
             }
             if (!mPassive) {
                 requestCredentials();
@@ -3177,8 +3177,7 @@ public class INaturalistServiceImplementation {
 
     private void deleteObservationLocally(Observation observation) {
         ContentResolver resolver = mContext.getContentResolver();
-        // Also deletes the photos and sounds that are linked by _id. After signing out during the request, another
-        // observation can have this number.
+        // Also deletes the photos and sounds that are linked by _id. Only if it is still the same observation.
         resolver.delete(observation.getUri(), "is_deleted = 1 AND " + (observation.id == null ? "id IS NULL" : "id = " + observation.id)
                 + (observation.uuid == null ? "" : " AND uuid = ?"), observation.uuid == null ? null : new String[]{observation.uuid});
         if (observation.uuid != null) {
@@ -3546,9 +3545,14 @@ public class INaturalistServiceImplementation {
 
     /** Screens show a spinner until this arrives, so it's also sent if the observation couldn't be loaded (null) */
     private void replyWithObservation(int observationId, JSONObject json) {
+        replyWithObservation(observationId, json, false);
+    }
+
+    private void replyWithObservation(int observationId, JSONObject json, boolean afterComment) {
         Intent reply = new Intent(ACTION_OBSERVATION_RESULT + observationId);
         reply.putExtra(OBSERVATION_RESULT, json == null ? null : new Observation(new BetterJSONObject(json)));
         reply.putExtra(OBSERVATION_JSON_RESULT, json == null ? null : json.toString());
+        reply.putExtra(AFTER_COMMENT, afterComment);
         LocalBroadcastManager.getInstance(mContext).sendBroadcast(reply);
     }
 

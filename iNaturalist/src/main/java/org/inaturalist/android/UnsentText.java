@@ -82,14 +82,18 @@ final class UnsentText {
         return unsent.isEmpty() ? null : unsent.get(0);
     }
 
-    /** @param unsent what unsentComment returned when the user started to write */
-    static synchronized void sendComment(Context context, int observationId, String unsent, String text) {
+    /**
+     * @param unsent what unsentComment returned when the user started to write
+     * @return key for commentDone. Another account may be signed in by then.
+     */
+    static synchronized String sendComment(Context context, int observationId, String unsent, String text) {
         discardComment(context, observationId, unsent);
         String key = key(context, newComments(observationId));
         List<String> comments = comments(context, key);
         comments.add(text);
         sSending.add(key + "\n" + text);
         saveComments(context, key, comments);
+        return key;
     }
 
     static synchronized void discardComment(Context context, int observationId, String unsent) {
@@ -100,8 +104,8 @@ final class UnsentText {
         saveComments(context, key, comments);
     }
 
-    static synchronized void commentDone(Context context, String login, int observationId, String text, boolean sent) {
-        String key = key(login, newComments(observationId));
+    static synchronized void commentDone(Context context, String key, String text, boolean sent) {
+        if (key == null) return;
         sSending.remove(key + "\n" + text);
         if (!sent) return;
         List<String> comments = comments(context, key);

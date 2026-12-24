@@ -403,16 +403,49 @@ public class ObservationProvider extends ContentProvider {
 
         SQLiteDatabase db = mOpenHelper.getWritableDatabase();
         Logger.tag(TAG).debug("Insert: " + tableName + "; values: " + values.toString());
-        long rowId = db.insertOrThrow(tableName, BaseColumns._ID, values);
+        long rowId = contentUri == Observation.CONTENT_URI ? insertObservation(db, values) : db.insertOrThrow(tableName, BaseColumns._ID, values);
         if (rowId >= 0) {
-            // The number may have belonged to an observation that was deleted
-            if (contentUri == Observation.CONTENT_URI) ObservationEdits.clear(getContext(), String.valueOf(rowId));
             Uri newUri = ContentUris.withAppendedId(contentUri, rowId);
             getContext().getContentResolver().notifyChange(newUri, null);
             return newUri;
         }
 
         throw new SQLException("Failed to insert row into " + uri);
+    }
+
+    /** The highest local number of an observation since the app was started */
+    private static long sLastObservationId = 0;
+
+    private static void rememberLastObservationId(SQLiteDatabase db) {
+        try (Cursor c = db.rawQuery("SELECT MAX(_id) FROM " + Observation.TABLE_NAME, null)) {
+            if (c.moveToFirst()) sLastObservationId = Math.max(sLastObservationId, c.getLong(0));
+        }
+    }
+
+    /**
+     * SQLite would give the number of a deleted observation to the next one. An upload or download that is still
+     * working on the deleted one could then change or send the wrong observation.
+     */
+    private long insertObservation(SQLiteDatabase db, ContentValues values) {
+        synchronized (ObservationEdits.class) {
+            if (values.get(Observation._ID) == null) {
+                rememberLastObservationId(db);
+                long id = sLastObservationId + 1;
+                // Fields of a new observation refer to its local number, so it must not look like the ID of another one
+                while (values.get(Observation.ID) == null && isServerId(db, id)) id++;
+                values.put(Observation._ID, id);
+            }
+            long rowId = db.insertOrThrow(Observation.TABLE_NAME, BaseColumns._ID, values);
+            // Left from before the app was started
+            ObservationEdits.clear(getContext(), String.valueOf(rowId));
+            return rowId;
+        }
+    }
+
+    private static boolean isServerId(SQLiteDatabase db, long id) {
+        try (Cursor c = db.query(Observation.TABLE_NAME, new String[]{Observation._ID}, "id = ?", new String[]{String.valueOf(id)}, null, null, null, "1")) {
+            return c.moveToFirst();
+        }
     }
 
     @Override
@@ -427,8 +460,11 @@ public class ObservationProvider extends ContentProvider {
         switch (URI_MATCHER.match(uri)) {
         case Observation.OBSERVATIONS_URI_CODE:
             // TODO delete associated observation photos
-            count = db.delete(Observation.TABLE_NAME, where, whereArgs);
-            if (where == null) ObservationEdits.clearAll(getContext());
+            synchronized (ObservationEdits.class) {
+                rememberLastObservationId(db);
+                count = db.delete(Observation.TABLE_NAME, where, whereArgs);
+                if (where == null) ObservationEdits.clearAll(getContext());
+            }
             contentUri = Observation.CONTENT_URI;
             break;
         case Observation.OBSERVATION_ID_URI_CODE:
@@ -436,6 +472,7 @@ public class ObservationProvider extends ContentProvider {
             contentUri = Observation.CONTENT_URI;
             // Not while an upload is giving it its first ID
             synchronized (ObservationEdits.class) {
+                rememberLastObservationId(db);
                 db.beginTransaction();
                 try {
                     boolean wasNew = isNew(db, id);

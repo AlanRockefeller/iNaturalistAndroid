@@ -186,6 +186,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     @State(AndroidStateBundlers.BetterJSONListBundler.class) public ArrayList<BetterJSONObject> mFavorites = null;
     @State(AndroidStateBundlers.BetterJSONListBundler.class) public ArrayList<BetterJSONObject> mCommentsIds = null;
     @State public int mIdCount = 0;
+    @State public boolean mCommentRefreshPending = false;
     private ArrayList<Integer> mProjectIds;
     private ViewGroup mActivityTabContainer;
     private ViewGroup mInfoTabContainer;
@@ -731,6 +732,12 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         resizeActivityList();
         resizeFavList();
         refreshAttributes();
+
+        if (mCommentRefreshPending && mCommentsIds != null) {
+            // The reply to a comment may have come while this wasn't shown. Keep the current list visible until then.
+            loadCommentIdList();
+            mLoadingActivity.setVisibility(View.VISIBLE);
+        }
 
         mAttributesReceiver = new AttributesReceiver();
         IntentFilter filter = new IntentFilter(INaturalistService.GET_ATTRIBUTES_FOR_TAXON_RESULT);
@@ -1613,11 +1620,13 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
 
                         // Add the comment
-                        UnsentText.sendComment(mApp, mObservation.id, mUnsentComment, comment);
+                        String unsentKey = UnsentText.sendComment(mApp, mObservation.id, mUnsentComment, comment);
                         Intent serviceIntent = new Intent(INaturalistService.ACTION_ADD_COMMENT, null, getActivity(), INaturalistService.class);
                         serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                         serviceIntent.putExtra(INaturalistService.COMMENT_BODY, comment);
+                        serviceIntent.putExtra(INaturalistService.UNSENT_KEY, unsentKey);
                         INaturalistService.callService(getActivity(), serviceIntent);
+                        mCommentRefreshPending = true;
 
                         mCommentMentions.dismiss();
 
@@ -1874,7 +1883,11 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     }
 
     private void getCommentIdList() {
-        if ((mObservation != null) && (mObservation.id != null) && (mCommentsIds == null)) {
+        if (mCommentsIds == null) loadCommentIdList();
+    }
+
+    private void loadCommentIdList() {
+        if ((mObservation != null) && (mObservation.id != null)) {
             BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
             IntentFilter filter = new IntentFilter(INaturalistService.ACTION_OBSERVATION_RESULT + mObservation.id);
             Logger.tag(TAG).info("Registering ACTION_OBSERVATION_RESULT");
@@ -1885,7 +1898,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             serviceIntent.putExtra(INaturalistService.GET_PROJECTS, false);
             INaturalistService.callService(getActivity(), serviceIntent);
 
-            if (mReadOnly) {
+            if (mReadOnly && (mCommentsIds == null)) {
                 // Show loading progress bars for the photo and map
                 mLoadingObservation = true;
                 mLoadingPhotos.setVisibility(View.VISIBLE);
@@ -3026,7 +3039,9 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             Logger.tag(TAG).error("ObservationReceiver - OBSERVATION_RESULT");
             if (getActivity() == null) return;
 
-            BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
+            // Requests can overlap: another reply may not have the new comment yet
+            if (intent.getBooleanExtra(INaturalistService.AFTER_COMMENT, false)) mCommentRefreshPending = false;
+            if (!mCommentRefreshPending) BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
 
             mLoadingObservation = false;
 
