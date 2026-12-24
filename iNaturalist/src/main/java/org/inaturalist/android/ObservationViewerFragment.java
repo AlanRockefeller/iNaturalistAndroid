@@ -247,6 +247,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
     private View mAddCommentBackground;
     private ViewGroup mAddCommentContainer;
     private EditText mAddCommentText;
+    private String mUnsentComment;
     private View mAddCommentDone;
     private MentionsAutoComplete mCommentMentions;
     private AttributesReceiver mAttributesReceiver;
@@ -1594,8 +1595,8 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                 }, 100);
 
                 // Text that may not have been sent before
-                String unsent = UnsentText.get(mApp, UnsentText.newComment(mObservation.id));
-                mAddCommentText.setText(unsent == null ? "" : unsent);
+                mUnsentComment = UnsentText.unsentComment(mApp, mObservation.id);
+                mAddCommentText.setText(mUnsentComment == null ? "" : mUnsentComment);
                 mAddCommentText.setSelection(mAddCommentText.length());
 
                 SharedPreferences pref = mApp.getPrefs();
@@ -1612,7 +1613,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
                         BaseFragmentActivity.safeRegisterReceiver(mObservationReceiver, filter, getActivity());
 
                         // Add the comment
-                        UnsentText.keep(mApp, UnsentText.newComment(mObservation.id), comment);
+                        UnsentText.sendComment(mApp, mObservation.id, mUnsentComment, comment);
                         Intent serviceIntent = new Intent(INaturalistService.ACTION_ADD_COMMENT, null, getActivity(), INaturalistService.class);
                         serviceIntent.putExtra(INaturalistService.OBSERVATION_ID, mObservation.id);
                         serviceIntent.putExtra(INaturalistService.COMMENT_BODY, comment);
@@ -1648,7 +1649,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         mHelper.confirm((View) null, getString(R.string.discard_comment), new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
-                UnsentText.discard(mApp, UnsentText.newComment(mObservation.id));
+                UnsentText.discardComment(mApp, mObservation.id, mUnsentComment);
                 mAddCommentContainer.setVisibility(View.GONE);
                 mAddCommentBackground.setVisibility(View.GONE);
                 dialog.dismiss();

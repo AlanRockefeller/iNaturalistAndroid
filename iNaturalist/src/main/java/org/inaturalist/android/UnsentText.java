@@ -3,11 +3,20 @@ package org.inaturalist.android;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
+import java.util.ArrayList;
+import java.util.List;
+
 /** Keeps the text of a comment or identification until the server has confirmed it, or the user signs out. */
 final class UnsentText {
+    /** New comments that wait for a reply (key and text). Unlike an edit, a second one doesn't replace the first. */
+    private static final List<String> sSending = new ArrayList<>();
+
     private UnsentText() {}
 
-    static String newComment(int observationId) { return "comment_on_" + observationId; }
+    private static String newComments(int observationId) { return "comments_on_" + observationId; }
     static String editedComment(int commentId) { return "comment_" + commentId; }
     static String editedIdentification(int identificationId) { return "identification_" + identificationId; }
 
@@ -17,7 +26,11 @@ final class UnsentText {
 
     /** Another account must not see it. Not every change of account signs out first. */
     private static String key(Context context, String about) {
-        return ((INaturalistApp) context.getApplicationContext()).currentUserLogin() + "_" + about;
+        return key(((INaturalistApp) context.getApplicationContext()).currentUserLogin(), about);
+    }
+
+    private static String key(String login, String about) {
+        return login + "_" + about;
     }
 
     static synchronized void keep(Context context, String about, String text) {
@@ -33,12 +46,70 @@ final class UnsentText {
     }
 
     /** Leaves text alone that was written after the confirmed one was sent */
-    static synchronized void sent(Context context, String about, String text) {
-        String key = key(context, about);
+    static synchronized void sent(Context context, String login, String about, String text) {
+        String key = key(login, about);
         if (text != null && text.equals(prefs(context).getString(key, null))) prefs(context).edit().remove(key).apply();
+    }
+
+    private static List<String> comments(Context context, String key) {
+        List<String> comments = new ArrayList<>();
+        try {
+            JSONArray saved = new JSONArray(prefs(context).getString(key, "[]"));
+            for (int i = 0; i < saved.length(); i++) comments.add(saved.getString(i));
+        } catch (JSONException e) {
+            comments.clear();
+        }
+        return comments;
+    }
+
+    private static void saveComments(Context context, String key, List<String> comments) {
+        if (comments.isEmpty()) prefs(context).edit().remove(key).apply();
+        else prefs(context).edit().putString(key, new JSONArray(comments).toString()).apply();
+    }
+
+    private static List<String> notSending(String key, List<String> comments) {
+        List<String> sending = new ArrayList<>(sSending), rest = new ArrayList<>();
+        for (String comment : comments) {
+            if (!sending.remove(key + "\n" + comment)) rest.add(comment);
+        }
+        return rest;
+    }
+
+    /** @return a comment that may not have been sent, or null */
+    static synchronized String unsentComment(Context context, int observationId) {
+        String key = key(context, newComments(observationId));
+        List<String> unsent = notSending(key, comments(context, key));
+        return unsent.isEmpty() ? null : unsent.get(0);
+    }
+
+    /** @param unsent what unsentComment returned when the user started to write */
+    static synchronized void sendComment(Context context, int observationId, String unsent, String text) {
+        discardComment(context, observationId, unsent);
+        String key = key(context, newComments(observationId));
+        List<String> comments = comments(context, key);
+        comments.add(text);
+        sSending.add(key + "\n" + text);
+        saveComments(context, key, comments);
+    }
+
+    static synchronized void discardComment(Context context, int observationId, String unsent) {
+        String key = key(context, newComments(observationId));
+        List<String> comments = comments(context, key);
+        if (unsent == null || !notSending(key, comments).contains(unsent)) return;
+        comments.remove(unsent);
+        saveComments(context, key, comments);
+    }
+
+    static synchronized void commentDone(Context context, String login, int observationId, String text, boolean sent) {
+        String key = key(login, newComments(observationId));
+        sSending.remove(key + "\n" + text);
+        if (!sent) return;
+        List<String> comments = comments(context, key);
+        if (comments.remove(text)) saveComments(context, key, comments);
     }
 
     static synchronized void discardAll(Context context) {
         prefs(context).edit().clear().commit();
+        sSending.clear();
     }
 }

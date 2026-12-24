@@ -436,14 +436,22 @@ public class ObservationProvider extends ContentProvider {
             contentUri = Observation.CONTENT_URI;
             // Not while an upload is giving it its first ID
             synchronized (ObservationEdits.class) {
-                boolean wasNew = isNew(db, id);
-                count = db.delete(Observation.TABLE_NAME, Observation._ID + "=" + id
-                        + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+                db.beginTransaction();
+                try {
+                    boolean wasNew = isNew(db, id);
+                    count = db.delete(Observation.TABLE_NAME, Observation._ID + "=" + id
+                            + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
+                    if (count > 0 && wasNew) deleteFieldsOfNew(db, id);
+                    db.setTransactionSuccessful();
+                } finally {
+                    db.endTransaction();
+                }
                 if (count > 0) ObservationEdits.clear(getContext(), id);
-                if (count > 0 && wasNew) deleteFieldsOfNew(db, id);
             }
-            delete(ObservationPhoto.CONTENT_URI, ObservationPhoto._OBSERVATION_ID + "=" + id, null);
-            delete(ObservationSound.CONTENT_URI, ObservationSound._OBSERVATION_ID + "=" + id, null);
+            if (count > 0) {
+                delete(ObservationPhoto.CONTENT_URI, ObservationPhoto._OBSERVATION_ID + "=" + id, null);
+                delete(ObservationSound.CONTENT_URI, ObservationSound._OBSERVATION_ID + "=" + id, null);
+            }
             break;
         case ObservationPhoto.OBSERVATION_PHOTOS_URI_CODE:
             count = db.delete(ObservationPhoto.TABLE_NAME, where, whereArgs);
@@ -613,11 +621,6 @@ public class ObservationProvider extends ContentProvider {
                     }
                     count = db.update(Observation.TABLE_NAME, values, Observation._ID + "=" + id
                             + (!TextUtils.isEmpty(where) ? " AND (" + where + ')' : ""), whereArgs);
-                    if (count > 0 && isSynced) {
-                        ObservationEdits.clear(getContext(), id);
-                    } else if (count > 0 && !isEdit && values.containsKey(Observation.TAXON_ID) && !values.containsKey(Observation.DESCRIPTION)) {
-                        ObservationEdits.takeServerTaxon(getContext(), Integer.parseInt(id), values);
-                    }
                     Logger.tag(TAG).debug("Update " + Observation.TABLE_NAME + "; " + count + ": " + values.toString());
 
                     if (count > 0 && values.containsKey(Observation.ID)) {
@@ -650,6 +653,14 @@ public class ObservationProvider extends ContentProvider {
                     db.setTransactionSuccessful();
                 } finally {
                     db.endTransaction();
+                }
+
+                // Only once the observation is saved. If the app is stopped in between, a copy that was not cleared is
+                // replaced at the next edit, and a species that was not copied is kept as if it was chosen here.
+                if (count > 0 && isSynced) {
+                    ObservationEdits.clear(getContext(), id);
+                } else if (count > 0 && !isEdit && values.containsKey(Observation.TAXON_ID) && !values.containsKey(Observation.DESCRIPTION)) {
+                    ObservationEdits.takeServerTaxon(getContext(), Integer.parseInt(id), values);
                 }
             }
 

@@ -302,7 +302,7 @@ public class INaturalistServiceImplementation {
                 int identificationId = intent.getIntExtra(IDENTIFICATION_ID, 0);
                 String body = intent.getStringExtra(IDENTIFICATION_BODY);
                 if (updateIdentification(observationId, identificationId, taxonId, body)) {
-                    UnsentText.sent(mApp, UnsentText.editedIdentification(identificationId), body);
+                    UnsentText.sent(mApp, mLogin, UnsentText.editedIdentification(identificationId), body);
                 } else {
                     showToast(R.string.edit_unconfirmed);
                 }
@@ -971,11 +971,13 @@ public class INaturalistServiceImplementation {
             } else if (action.equals(ACTION_ADD_COMMENT)) {
                 int observationId = intent.getIntExtra(OBSERVATION_ID, 0);
                 String body = intent.getStringExtra(COMMENT_BODY);
-                if (addComment(observationId, body)) {
-                    UnsentText.sent(mApp, UnsentText.newComment(observationId), body);
-                } else {
-                    showToast(R.string.comment_unconfirmed);
+                boolean added = false;
+                try {
+                    added = addComment(observationId, body);
+                } finally {
+                    UnsentText.commentDone(mApp, mLogin, observationId, body, added);
                 }
+                if (!added) showToast(R.string.comment_unconfirmed);
 
                 // Wait a little before refreshing the observation details - so we'll let the server update the comment
                 // list (otherwise, it won't return the new comment)
@@ -993,7 +995,7 @@ public class INaturalistServiceImplementation {
                 int commentId = intent.getIntExtra(COMMENT_ID, 0);
                 String body = intent.getStringExtra(COMMENT_BODY);
                 if (updateComment(commentId, observationId, body)) {
-                    UnsentText.sent(mApp, UnsentText.editedComment(commentId), body);
+                    UnsentText.sent(mApp, mLogin, UnsentText.editedComment(commentId), body);
                 } else {
                     showToast(R.string.edit_unconfirmed);
                 }
@@ -3175,8 +3177,10 @@ public class INaturalistServiceImplementation {
 
     private void deleteObservationLocally(Observation observation) {
         ContentResolver resolver = mContext.getContentResolver();
-        // Also deletes the photos and sounds that are linked by _id
-        resolver.delete(observation.getUri(), null, null);
+        // Also deletes the photos and sounds that are linked by _id. After signing out during the request, another
+        // observation can have this number.
+        resolver.delete(observation.getUri(), "is_deleted = 1 AND " + (observation.id == null ? "id IS NULL" : "id = " + observation.id)
+                + (observation.uuid == null ? "" : " AND uuid = ?"), observation.uuid == null ? null : new String[]{observation.uuid});
         if (observation.uuid != null) {
             String[] uuid = {observation.uuid};
             resolver.delete(ObservationPhoto.CONTENT_URI, "observation_uuid = ?", uuid);
