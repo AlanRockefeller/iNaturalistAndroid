@@ -101,6 +101,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -1907,6 +1908,30 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
         return mTaxonRequest;
     }
 
+    /** Takes just the taxon part, if changed */
+    private void reloadTaxon(Observation observation) {
+        mReloadTaxon = false;
+        boolean isSaved = !mReadOnly && (mUri != null);
+        // Another species may have been chosen in the editor in the meantime
+        if (isSaved && ObservationEdits.isTaxonEdited(getActivity(), mUri)) return;
+
+        if (!Objects.equals(mObservation.taxon_id, observation.taxon_id)) {
+            mObservation.species_guess = observation.species_guess;
+            mObservation.taxon_id = observation.taxon_id;
+            mObservation.preferred_common_name = observation.preferred_common_name;
+            mObservation.iconic_taxon_name = observation.iconic_taxon_name;
+
+            mTaxonScientificName = null;
+            mTaxonIdName = null;
+            mTaxonImage = null;
+        }
+
+        if (isSaved) {
+            // Update observation's taxon in DB
+            getActivity().getContentResolver().update(mUri, ObservationUtils.getTaxonValues(observation), null, null);
+        }
+    }
+
     private void loadCommentIdList() {
         if ((mObservation != null) && (mObservation.id != null)) {
             BaseFragmentActivity.safeUnregisterReceiver(mObservationReceiver, getActivity());
@@ -3016,31 +3041,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             mLoadObsJson = false;
 
             if (mReloadTaxon) {
-                // Reload just the taxon part, if changed
-                if (((mObservation.taxon_id == null) && (observation.taxon_id != null)) ||
-                        ((mObservation.taxon_id != null) && (observation.taxon_id == null)) ||
-                        (mObservation.taxon_id != observation.taxon_id)) {
-
-                    Logger.tag(TAG).debug("ObservationViewerFragment - ObservationReceiver: Updated taxon: " + mObservation.id + ":" + mObservation.preferred_common_name + ":" + mObservation.taxon_id);
-                    Logger.tag(TAG).debug("ObservationViewerFragment - ObservationReceiver: Updated taxon (new): " + observation.id + ":" + observation.preferred_common_name + ":" + observation.taxon_id);
-
-                    mObservation.species_guess = observation.species_guess;
-                    mObservation.taxon_id = observation.taxon_id;
-                    mObservation.preferred_common_name = observation.preferred_common_name;
-                    mObservation.iconic_taxon_name = observation.iconic_taxon_name;
-
-                    mTaxonScientificName = null;
-                    mTaxonIdName = null;
-                    mTaxonImage = null;
-                }
-
-                mReloadTaxon = false;
-
-                if (!mReadOnly && mUri != null) {
-                    // Update observation's taxon in DB
-                    getActivity().getContentResolver().update(mUri, ObservationUtils.getTaxonValues(observation), null, null);
-                    Logger.tag(TAG).debug("ObservationViewerFragment - ObservationReceiver - update obs: " + mObservation.id + ":" + mObservation.preferred_common_name + ":" + mObservation.taxon_id);
-                }
+                reloadTaxon(observation);
             }
             reloadPhotos();
             loadObservationIntoUI();
@@ -3235,31 +3236,7 @@ public class ObservationViewerFragment extends Fragment implements AnnotationsAd
             mLoadObsJson = false;
 
             if (mReloadTaxon && loadOrder > mReloadTaxonAfter) {
-                // Reload just the taxon part, if changed
-                if (((mObservation.taxon_id == null) && (observation.taxon_id != null)) ||
-                    ((mObservation.taxon_id != null) && (observation.taxon_id == null)) ||
-                    (mObservation.taxon_id != observation.taxon_id)) {
-
-                    Logger.tag(TAG).debug("ObservationViewerFragment - ObservationReceiver: Updated taxon: " + mObservation.id + ":" + mObservation.preferred_common_name + ":" + mObservation.taxon_id);
-                    Logger.tag(TAG).debug("ObservationViewerFragment - ObservationReceiver: Updated taxon (new): " + observation.id + ":" + observation.preferred_common_name + ":" + observation.taxon_id);
-
-                    mObservation.species_guess = observation.species_guess;
-                    mObservation.taxon_id = observation.taxon_id;
-                    mObservation.preferred_common_name = observation.preferred_common_name;
-                    mObservation.iconic_taxon_name = observation.iconic_taxon_name;
-
-                    mTaxonScientificName = null;
-                    mTaxonIdName = null;
-                    mTaxonImage = null;
-                }
-
-                mReloadTaxon = false;
-
-                if (!mReadOnly && mUri != null) {
-                    // Update observation's taxon in DB
-                    getActivity().getContentResolver().update(mUri, ObservationUtils.getTaxonValues(observation), null, null);
-                    Logger.tag(TAG).debug("ObservationViewerFragment - ObservationReceiver - update obs: " + mObservation.id + ":" + mObservation.preferred_common_name + ":" + mObservation.taxon_id);
-                }
+                reloadTaxon(observation);
 
                 // Get latest annotations since community taxon might have changed
                 new Thread(new Runnable() {

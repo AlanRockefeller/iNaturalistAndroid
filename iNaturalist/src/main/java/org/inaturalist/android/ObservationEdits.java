@@ -4,6 +4,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.net.Uri;
 import android.os.Bundle;
 
 import org.json.JSONException;
@@ -118,6 +119,16 @@ final class ObservationEdits {
             return fields == null ? null : new JSONObject(fields);
         } catch (JSONException e) {
             return null;
+        }
+    }
+
+    /** @return whether another species was chosen here, and is still to be uploaded */
+    static boolean isTaxonEdited(Context context, Uri observation) {
+        try (Cursor c = context.getContentResolver().query(observation, Observation.PROJECTION, null, null, null)) {
+            if (c == null || !c.moveToFirst()) return false;
+            Observation saved = new Observation(c);
+            JSONObject before = saved.hasUnsyncedEdits() ? load(context, saved._id) : null;
+            return before != null && differ(before, fields(saved), TAXON);
         }
     }
 
