@@ -46,6 +46,8 @@
 
     <application
         android:allowBackup="${allowAppBackup}"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:name=".INaturalistApp"
         tools:replace="android:label"
         android:label="${appLabel}"

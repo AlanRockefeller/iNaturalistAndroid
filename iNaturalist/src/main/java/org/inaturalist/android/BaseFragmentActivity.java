@@ -820,6 +820,8 @@ public class BaseFragmentActivity extends AppCompatActivity {
         prefEditor.remove("muted_users");
         prefEditor.commit();
 
+        UnsentText.discardAll(app);
+
         shouldRestart = !prevLocale.equals("");
 
 

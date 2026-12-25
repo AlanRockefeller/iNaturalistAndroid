@@ -2218,6 +2218,32 @@ public class ObservationEditor extends Fragment {
             }
         }
         
+        // An upload must not give the observation its first ID in between: projects and fields refer to that
+        synchronized (ObservationEdits.class) {
+            takeNewId();
+            saveAll();
+        }
+
+        // Clear photo-related errors, if any
+        mApp.setErrorsForObservation(mObservation.id != null ? mObservation.id : mObservation._id, 0, new JSONArray());
+
+        return true;
+    }
+
+    /** The observation may have been uploaded for the first time since it was opened here */
+    private void takeNewId() {
+        if (mObservation.id != null) return;
+        try (Cursor c = getActivity().getContentResolver().query(mUri, Observation.PROJECTION, null, null, null)) {
+            if (c == null || !c.moveToFirst()) return;
+            Observation saved = new Observation(c);
+            if (saved.id == null || (mObservation.uuid != null && !mObservation.uuid.equals(saved.uuid))) return;
+            mObservation.id = saved.id;
+        }
+        if (mProjectFieldValues == null) return;
+        for (ProjectFieldValue fieldValue : mProjectFieldValues.values()) fieldValue.observation_id = mObservation.id;
+    }
+
+    private void saveAll() {
         boolean updatedProjects = saveProjects();
         saveProjectFields();
         
@@ -2237,11 +2263,6 @@ public class ObservationEditor extends Fragment {
                 Logger.tag(TAG).error("failed to save observation:" + e);
             }
         }
-
-        // Clear photo-related errors, if any
-        mApp.setErrorsForObservation(mObservation.id != null ? mObservation.id : mObservation._id, 0, new JSONArray());
-
-        return true;
     }
 
     private final void delete(boolean deleteLocal) {
@@ -2795,26 +2816,29 @@ public class ObservationEditor extends Fragment {
     
     private void saveProjectFields() {
         if (mProjectFieldValues == null) return;
-        
-        for (ProjectFieldValue fieldValue : mProjectFieldValues.values()) {
-            if (fieldValue.value == null) {
-                continue;
-            }
-            
-            if (fieldValue._id == null) {
-                // New field value
-                ContentValues cv = fieldValue.getContentValues();
-                cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis() - 100);
-                Uri newRow = getActivity().getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
-                getActivity().getContentResolver().update(newRow, fieldValue.getContentValues(), null, null);
-            } else {
-                // Update field value
-                getActivity().getContentResolver().update(fieldValue.getUri(), fieldValue.getContentValues(), null, null);
-            }
+
+        // Not while a download is replacing values
+        synchronized (ProjectFieldValue.class) {
+            for (ProjectFieldValue fieldValue : mProjectFieldValues.values()) saveProjectField(fieldValue);
         }
     }
-     
-   
+
+    private void saveProjectField(ProjectFieldValue fieldValue) {
+        if (fieldValue.value == null) return;
+
+        if (fieldValue._id == null) {
+            // New field value
+            ContentValues cv = fieldValue.getContentValues();
+            cv.put(ProjectFieldValue._SYNCED_AT, System.currentTimeMillis() - 100);
+            Uri newRow = getActivity().getContentResolver().insert(ProjectFieldValue.CONTENT_URI, cv);
+            getActivity().getContentResolver().update(newRow, fieldValue.getContentValues(), null, null);
+        } else if (!fieldValue.value.equals(fieldValue.saved_value)) {
+            // Update field value. One that wasn't changed here must not replace what was downloaded since it was opened.
+            getActivity().getContentResolver().update(fieldValue.getUri(), fieldValue.getContentValues(), null, null);
+            fieldValue.saved_value = fieldValue.value;
+        }
+    }
+
     private boolean saveProjects() {
         if (mObservation._id == null) return false;
 
