@@ -124,11 +124,14 @@ final class ObservationEdits {
 
     /** @return whether another species was chosen here, and is still to be uploaded */
     static boolean isTaxonEdited(Context context, Uri observation) {
-        try (Cursor c = context.getContentResolver().query(observation, Observation.PROJECTION, null, null, null)) {
-            if (c == null || !c.moveToFirst()) return false;
-            Observation saved = new Observation(c);
-            JSONObject before = saved.hasUnsyncedEdits() ? load(context, saved._id) : null;
-            return before != null && differ(before, fields(saved), TAXON);
+        // A download must not change both in between
+        synchronized (ObservationEdits.class) {
+            try (Cursor c = context.getContentResolver().query(observation, Observation.PROJECTION, null, null, null)) {
+                if (c == null || !c.moveToFirst()) return false;
+                Observation saved = new Observation(c);
+                JSONObject before = saved.hasUnsyncedEdits() ? load(context, saved._id) : null;
+                return before != null && differ(before, fields(saved), TAXON);
+            }
         }
     }
 
